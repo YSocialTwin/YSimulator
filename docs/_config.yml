@@ -10,7 +10,7 @@ description: >-
 url: "https://ysocialtwin.github.io"
 baseurl: "/YSimulator"
 
-ysocial_version: "4.0.0"
+ysocial_version: "4.1.0"
 
 repo_url: "https://github.com/YSocialTwin/YSimulator"
 ysocial_url: "https://y-not.social"
