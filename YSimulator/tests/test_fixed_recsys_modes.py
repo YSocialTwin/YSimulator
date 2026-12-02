@@ -1,6 +1,10 @@
 """A scenario-defined fixed-order recommender (``fixed:<name>``) is a supported mode of this platform."""
 
-from ysocial_platform.recsys import modes
+import pytest
+
+pytest.importorskip("y_web.sdk", reason="the YSocial core is not installed")  # the platform runs inside the core
+
+from ysocial_platform.recsys import modes  # noqa: E402
 
 
 def test_fixed_modes_are_supported_and_keep_their_name():
