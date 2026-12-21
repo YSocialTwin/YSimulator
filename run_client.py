@@ -21,11 +21,17 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-import ray
+from YSimulator.ray_utils import configure_ray_environment
 
-from YSimulator.common_utils import validate_config_directory
-from YSimulator.YClient.client import SimulationClient
-from YSimulator.YClient.news_feeds.news_service import NewsFeedService
+# Before the first "import ray": Ray reads RAY_AUTH_MODE when it is imported.
+configure_ray_environment()
+
+import ray  # noqa: E402
+
+from YSimulator.common_utils import validate_config_directory  # noqa: E402
+from YSimulator.YClient.client import SimulationClient  # noqa: E402
+from YSimulator.YClient.news_feeds.news_service import NewsFeedService  # noqa: E402
+from YSimulator.ray_security import join_cluster  # noqa: E402
 
 
 def _configure_model_cache_env():
@@ -509,7 +515,7 @@ if __name__ == "__main__":
     namespace = resolve_client_namespace(config_dir, sim_config)
     wait_for_server_ready(config_dir, timeout_seconds=180)
     connect_start = time.time()
-    ray.init(address=ray_address, namespace=namespace, ignore_reinit_error=True, **ray_env)
+    join_cluster(ray, ray_address, namespace=namespace, ignore_reinit_error=True, **ray_env)
     connect_time = (time.time() - connect_start) * 1000
 
     logger.info(

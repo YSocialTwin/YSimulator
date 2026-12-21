@@ -19,11 +19,17 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-import ray
+from YSimulator.ray_utils import configure_ray_environment
 
-from YSimulator.common_utils import validate_config_directory
-from YSimulator.utils.init_db import database_exists, initialize_database
-from YSimulator.YServer.server import OrchestratorServer
+# Before the first "import ray": Ray reads RAY_AUTH_MODE when it is imported.
+configure_ray_environment()
+
+import ray  # noqa: E402
+
+from YSimulator.common_utils import validate_config_directory  # noqa: E402
+from YSimulator.utils.init_db import database_exists, initialize_database  # noqa: E402
+from YSimulator.YServer.server import OrchestratorServer  # noqa: E402
+from YSimulator.ray_security import init_server_cluster  # noqa: E402
 
 
 def _configure_model_cache_env():
@@ -397,22 +403,18 @@ if __name__ == "__main__":
             print("    If no existing cluster is found, Ray will still pick a random local port.")
 
     init_kwargs = {"include_dashboard": False, "namespace": namespace}
-    if explicit_ray_url:
-        init_kwargs["address"] = explicit_ray_url
 
     init_start = time.time()
-    context = None
-
+    # Joins explicit_ray_url, else a cluster started by this installation (never an unknown one), else starts a
+    # new one; refuses to go on if Ray ports are reachable from the network (see YSimulator/ray_security.py).
+    context, joined = init_server_cluster(ray, explicit_ray_url, **init_kwargs)
     if start_new_cluster:
-        try:
-            context = ray.init(address="auto", **init_kwargs)
-            reused_existing_cluster = True
-            print("--- Reusing existing local Ray cluster ---")
-        except Exception:
-            print("--- No reusable local Ray cluster found; starting a new one ---")
-            context = ray.init(**init_kwargs)
-    else:
-        context = ray.init(**init_kwargs)
+        reused_existing_cluster = joined
+        print(
+            "--- Reusing existing local Ray cluster ---"
+            if joined
+            else "--- No reusable local Ray cluster found; starting a new one ---"
+        )
 
     ray_address = context.address_info["address"]
     init_time = (time.time() - init_start) * 1000

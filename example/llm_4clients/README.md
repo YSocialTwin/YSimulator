@@ -56,27 +56,24 @@ python run_server.py --config example/llm_4clients_40000
 **Server Configuration Notes:**
 - The server automatically creates `ray_config.temp` in the config directory
 - This file contains the Ray cluster address and is automatically used by clients
-- The default `server_config.json` has `"address": "auto"` which starts a new Ray cluster
-- Ray will assign a random port when starting a new cluster
-- **To use a specific port**: Start Ray externally first, then set `"address": "auto"` in config
-  ```bash
-  # Start Ray on specific port (in a separate terminal)
-  ray start --head --port=40233 --node-ip-address=<server-ip>
-  
-  # Then set in server_config.json:
-  # "address": "auto"  (will connect to the externally started Ray)
-  ```
-- **To connect to existing Ray cluster**: Set address and port in config
+- The default `server_config.json` has `"address": "auto"`: the server joins a Ray cluster already started by another
+  YSocial server on this machine, or starts a new one. It never joins an unknown cluster (for example one started by
+  hand with `ray start`)
+- Ray picks a random free port, always on `127.0.0.1`, with token authentication on: nothing is reachable from the
+  network (see "Ray network security" in the main README)
+- **To connect to a cluster you started yourself**: set its address and port in the config
   ```json
-  "address": "<server-ip>",
-  "port": 40233
+  "address": "127.0.0.1",
+  "port": <ray client port>
   ```
+- **To run across machines**: follow "Running across machines" in the main README (private network, token,
+  `YSOCIAL_RAY_MODE=cluster`). Never put a public IP address in a configuration file or in the documentation
 
 **Important**: The server is configured with `min_to_start: 1`, allowing clients to start sequentially. This enables GPU actor reuse when `"reuse_actors": true` is set in client configurations - the first client creates the GPU actors, and subsequent clients reuse them.
 
 The server will display its Ray address:
 ```
---- 🚀 Server Running on <server-ip>:40233 ---
+--- 🚀 Server Running on 127.0.0.1:<port> ---
 ```
 
 ### 3. Start Clients (No Configuration Update Needed!)
