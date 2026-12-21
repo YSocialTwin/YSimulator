@@ -2,7 +2,9 @@
 
 import pytest
 
-pytest.importorskip("y_web.sdk", reason="the YSocial core is not installed")  # the platform runs inside the core
+pytest.importorskip(
+    "y_web.sdk", reason="the YSocial core is not installed"
+)  # the platform runs inside the core
 
 from ysocial_platform.recsys import modes  # noqa: E402
 
