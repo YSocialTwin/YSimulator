@@ -348,13 +348,13 @@ class OrchestratorServer:
         self.logger.info("Opinion dynamics handler initialized")
 
         # Initialize coordination layer
-        from YSimulator.YServer.coordination.client_runs import ClientRunStore
         from YSimulator.YServer.coordination import (
             ArchetypeManager,
             BarrierHandler,
             ClientManager,
             RoundManager,
         )
+        from YSimulator.YServer.coordination.client_runs import ClientRunStore
 
         self.client_manager = ClientManager(
             timeout_seconds=self.timeout_seconds, logger=self.logger
