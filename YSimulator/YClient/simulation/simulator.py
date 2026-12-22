@@ -173,9 +173,11 @@ class Simulator:
         self._load_network_if_available()
         self._send_startup_heartbeat()
 
-        # Calculate our personal max_day for local tracking
+        # Calculate our personal max_day for local tracking, counting from the day
+        # this client first joined: after a restart start_day is a later day.
         # num_days=0 means infinite simulation
-        max_day = start_day + self.num_days if self.num_days > 0 else float("inf")
+        first_day = client_reg.get("first_day", start_day)
+        max_day = first_day + self.num_days if self.num_days > 0 else float("inf")
         max_day_str = "∞" if max_day == float("inf") else str(max_day)
 
         self.logger.info(
@@ -230,7 +232,7 @@ class Simulator:
                     )
                     self.logger.info(
                         f"[{self.client_id}] Completed {self.num_days} days "
-                        f"(day {start_day} to {instruction.day - 1}). Total slots: {slot_count}"
+                        f"(day {first_day} to {instruction.day - 1}). Total slots: {slot_count}"
                     )
                     completed_successfully = True
                     break

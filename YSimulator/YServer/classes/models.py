@@ -117,6 +117,15 @@ class Round(Base):
     )
 
 
+class ClientRun(Base):
+    """Day on which each simulation client first joined, kept across restarts."""
+
+    __tablename__ = "client_runs"
+
+    client_id = Column(String(255), primary_key=True)
+    first_day = Column(Integer, nullable=False)
+
+
 # ================================================
 # USER MANAGEMENT (Integer IDs from config)
 # ================================================

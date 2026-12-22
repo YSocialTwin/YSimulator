@@ -348,6 +348,7 @@ class OrchestratorServer:
         self.logger.info("Opinion dynamics handler initialized")
 
         # Initialize coordination layer
+        from YSimulator.YServer.coordination.client_runs import ClientRunStore
         from YSimulator.YServer.coordination import (
             ArchetypeManager,
             BarrierHandler,
@@ -378,6 +379,9 @@ class OrchestratorServer:
 
         # Restore the latest persisted round when restarting an existing simulation.
         self.round_manager.initialize_from_persisted_state()
+        self.client_runs = ClientRunStore(
+            self.db.engine, restored_day=self.round_manager.day, logger=self.logger
+        )
 
         # Expose properties for backward compatibility
         self.registered_clients = self.client_manager.registered_clients
@@ -1451,9 +1455,13 @@ class OrchestratorServer:
             num_days: Number of days this client plans to simulate (informational only)
 
         Returns:
-            dict: {"registered": bool, "start_day": int, "start_slot": int}
+            dict: {"registered": bool, "start_day": int, "start_slot": int,
+            "first_day": int}. ``start_day`` is the current day, ``first_day``
+            the one the client first joined on, from which its duration counts.
         """
-        return self.client_manager.register_client(client_id, num_days, self.day, self.slot)
+        registration = self.client_manager.register_client(client_id, num_days, self.day, self.slot)
+        registration["first_day"] = self.client_runs.first_day(client_id, self.day)
+        return registration
 
     @log_server_request
     def complete_client(self, client_id: str) -> bool:
