@@ -53,6 +53,7 @@ class ContentRecommender:
         followers_ratio: float = 0.6,
         day: int = None,
         slot: int = None,
+        outcome: Optional[dict] = None,
     ) -> List[str]:
         """
         Get recommended posts for an agent using the specified recommendation strategy.
@@ -64,6 +65,8 @@ class ContentRecommender:
             followers_ratio: Ratio of posts from followers vs others
             day: Current simulation day (for visibility calculation)
             slot: Current simulation slot (for visibility calculation)
+            outcome: If given, receives in ``mode`` the recommender that answered,
+                with the ``-Random`` suffix when it fell back to random posts
 
         Returns:
             List of post UUIDs recommended for the agent
@@ -113,6 +116,8 @@ class ContentRecommender:
             # Update mode name if fallback was used
             post_ids = self._filter_shadow_banned_posts(post_ids, day=day, slot=slot)
             log_mode = f"{mode}-Random" if used_fallback else mode
+            if outcome is not None:
+                outcome["mode"] = log_mode
 
             self.logger.info(
                 f"Recommended {len(post_ids)} posts (mode={log_mode})",

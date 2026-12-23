@@ -145,6 +145,13 @@ def compress_rotated_log(source: str, dest: str) -> None:
     os.remove(source)
 
 
+def _flush_recsys_usage(server) -> None:
+    """Write the daily use of the recommenders, if the server is counting it."""
+    usage = getattr(server, "recsys_usage", None)
+    if usage is not None:
+        usage.flush()
+
+
 @ray.remote
 class OrchestratorServer:
     """
@@ -322,6 +329,7 @@ class OrchestratorServer:
 
         # Initialize recommendation engines
         from YSimulator.YServer.recommendation import ContentRecommender, FollowRecommender
+        from YSimulator.YServer.recommendation.usage import RecsysUsage
 
         self.content_recommender = ContentRecommender(
             self.db,
@@ -381,6 +389,13 @@ class OrchestratorServer:
         self.round_manager.initialize_from_persisted_state()
         self.client_runs = ClientRunStore(
             self.db.engine, restored_day=self.round_manager.day, logger=self.logger
+        )
+        # Daily use of each content recommender, kept even when the logs are rotated away.
+        self.recsys_usage = RecsysUsage(
+            self.config_path / "logs",
+            self.round_manager.day,
+            self.round_manager.slot,
+            logger=self.logger,
         )
 
         # Expose properties for backward compatibility
@@ -1477,6 +1492,7 @@ class OrchestratorServer:
             bool: True if successfully marked as complete
         """
         result = self.client_manager.complete_client(client_id)
+        _flush_recsys_usage(self)
 
         # Check if completing this client unblocks the barrier
         self._check_barrier_and_advance()
@@ -1545,6 +1561,7 @@ class OrchestratorServer:
             bool: True if deregistration successful
         """
         result = self.client_manager.deregister_client(client_id)
+        _flush_recsys_usage(self)
 
         # Check if leaving unblocked the barrier
         self._check_barrier_and_advance()
@@ -2048,6 +2065,7 @@ class OrchestratorServer:
                 self._advance_pending = True
                 return
             self._advance_pending = False
+            _flush_recsys_usage(self)
 
             # Advance simulation using RoundManager BEFORE clearing submitted clients
             # This prevents race condition where fast clients could get the same slot twice
@@ -2201,6 +2219,7 @@ class OrchestratorServer:
             fetch_limit = (
                 limit * 2
             )  # some will be dropped: accounts that are not active are invisible
+        outcome = {}
         post_ids = self.content_recommender.get_recommended_posts(
             agent_id=agent_id,
             mode=mode,
@@ -2208,6 +2227,7 @@ class OrchestratorServer:
             followers_ratio=followers_ratio,
             day=self.day,
             slot=self.slot,
+            outcome=outcome,
         )
         if self._federation_adapter is not None:  # accounts that are not active are invisible
             post_ids = self._federation_adapter.filter_posts(post_ids)[:limit]
@@ -2215,6 +2235,9 @@ class OrchestratorServer:
         # Save recommendations to database (and Redis if enabled)
         if post_ids:
             self._save_recommendation(agent_id, post_ids)
+            usage = getattr(self, "recsys_usage", None)
+            if usage is not None:
+                usage.record(self.day, outcome.get("mode", mode), len(post_ids))
 
         return post_ids
 
