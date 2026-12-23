@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from YSimulator.YClient.classes.ray_models import SimulationInstruction
 from YSimulator.YServer.classes.models import Recommendation, Round, StressReward
 from YSimulator.YServer.interests_modeling import InterestManager
+from YSimulator.YServer.recommendation.usage import RecsysUsage, followed_posts, recorded_mode
 
 # Constants
 RECOMMENDATION_TTL_SECONDS = 7 * 24 * 60 * 60  # 7 days in seconds
@@ -329,7 +330,6 @@ class OrchestratorServer:
 
         # Initialize recommendation engines
         from YSimulator.YServer.recommendation import ContentRecommender, FollowRecommender
-        from YSimulator.YServer.recommendation.usage import RecsysUsage
 
         self.content_recommender = ContentRecommender(
             self.db,
@@ -2237,7 +2237,9 @@ class OrchestratorServer:
             self._save_recommendation(agent_id, post_ids)
             usage = getattr(self, "recsys_usage", None)
             if usage is not None:
-                usage.record(self.day, outcome.get("mode", mode), len(post_ids))
+                followed = followed_posts(self.db.engine, agent_id, post_ids)
+                used = recorded_mode(outcome.get("mode", mode), followed)
+                usage.record(self.day, used, len(post_ids), followed)
 
         return post_ids
 

@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 - `logs/recsys_usage.csv`: one row per simulated day and content recommender (answers, posts recommended, percentage of the day), rewritten at every slot and never rotated, so the history of a long run is complete. Test: `YSimulator/tests/test_recsys_usage.py`.
+- `recsys_usage.csv` counts the recommended posts written by followed accounts (`followed_posts`, `followed_share`), for every content recommender. An answer of `ReverseChronoFollowers` or `ReverseChronoFollowersPopularity` with no followed post is counted under the global ordering that filled it (suffix `-ReverseChrono`, `-ReverseChronoPopularity`). What agents are recommended does not change.
 - Fixed-order recommenders: `fixed:<name>` (defined by the experiment's scenario in Scenario Design) is a supported content recommender; the feed shows only the posts listed in `fixed_recsys_order`, in that order. Reader: `y_web/sdk/fixed_recsys.py` of the core. Test: `YSimulator/tests/test_fixed_recsys_modes.py`.
 
 ### Changed

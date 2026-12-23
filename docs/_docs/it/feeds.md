@@ -35,6 +35,8 @@ Ogni modalità restituisce i migliori post della finestra di visibilità; la mag
 
 Per famiglie: le modalità **temporali** (`random`, `ReverseChrono`, `ReverseChronoPopularity`) non richiedono storia; quelle **sociali** (`...Followers`, `...Comments`) usano il grafo e la conversazione; quelle per **interessi**, **utenti simili** e **contenuto** richiedono argomenti, dati demografici o una storia di reazioni, quindi funzionano meglio dopo i primi giorni; `HybridLinearRanker` è l'unica che le mescola, con un termine di recenza che decade come `exp(-età / 10)` turni.
 
+Le due modalità `ReverseChronoFollowers...` non hanno un avvio a freddo casuale: finché chi legge non segue nessuno (o nessuno dei seguiti ha pubblicato) l'intera pagina viene dall'ordinamento globale, `ReverseChrono` o `ReverseChronoPopularity`. `logs/recsys_usage.csv` conta quelle risposte con questo nome (`ReverseChronoFollowers-ReverseChrono`) e indica, per ogni recommender, quanti post raccomandati sono di autori seguiti.
+
 {% include lab.html name="recsys" %}
 
 > Gruppi di controllo: `random` toglie ogni ordinamento, `ReverseChrono` tiene solo la recenza. Confrontare una modalità con una delle due isola ciò che il suo ordinamento aggiunge.

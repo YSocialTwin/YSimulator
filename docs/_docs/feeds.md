@@ -35,6 +35,8 @@ Every mode returns the best posts in the visibility window; most of them break t
 
 Reading the table by family: the **time** modes (`random`, `ReverseChrono`, `ReverseChronoPopularity`) need no history; the **social** modes (`...Followers`, `...Comments`) use the graph and the conversation; the **interest**, **similar users** and **content-based** modes need topics, demographics or a history of reactions, and so work better after the first days; `HybridLinearRanker` is the only one that mixes them, with a recency term that decays as `exp(-age / 10)` rounds.
 
+The two `ReverseChronoFollowers...` modes have no random cold start: while the reader follows nobody (or nobody followed has posted) the whole page comes from the global ordering, `ReverseChrono` or `ReverseChronoPopularity`. `logs/recsys_usage.csv` counts those answers under that name (`ReverseChronoFollowers-ReverseChrono`) and says, for every recommender, how many recommended posts are by followed authors.
+
 {% include lab.html name="recsys" %}
 
 > Control groups: `random` removes any ordering, `ReverseChrono` keeps only recency. Comparing a mode with one of them isolates what its ranking adds.
