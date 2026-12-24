@@ -91,6 +91,26 @@ def _log_memory_package_once(language):
         pass
 
 
+# Settings the memory package uses but MemoryConfig.from_mapping does not read. The
+# package is shared with other simulators, so they are set here instead of changing it.
+_UNMAPPED_SETTINGS = {
+    "digest_update_cadence_rounds": int,
+    "reflection_cadence_rounds": int,
+    "reflection_min_events": int,
+    "nuance_min_score": float,
+    "nuance_callback_probability": float,
+    "nuance_cues_max_chars": int,
+}
+
+
+def _apply_unmapped_settings(config, settings: dict) -> None:
+    """Apply the configured values only, leaving the package defaults for the rest."""
+    for name, cast in _UNMAPPED_SETTINGS.items():
+        value = settings.get(f"memory_{name}")
+        if value is not None and hasattr(config, name):
+            setattr(config, name, cast(value))
+
+
 class YSimulatorMemoryRuntime:
     """
     Runtime bridge exposed to yclient-memory engines.
@@ -558,6 +578,7 @@ class YSimulatorMemoryManager:
         _warn_if_language_unsupported(self._pkg["MemoryConfig"], raw.get("memory_language"))
         _log_memory_package_once(raw.get("memory_language"))
         config = self._pkg["MemoryConfig"].from_mapping(raw)
+        _apply_unmapped_settings(config, self.agent_memory_config)
         engine = self._pkg["build_memory_engine"](
             backend=str(raw["memory_backend"] or "hybrid_semantic"),
             config=config,

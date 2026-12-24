@@ -1820,20 +1820,33 @@ class OrchestratorServer:
                             int(aggregate_round.day or 0), int(aggregate_round.hour or 0)
                         )
 
-                    variation_sum = (
-                        session.query(func.coalesce(func.sum(StressReward.value), 0.0))
-                        .join(Round, Round.id == StressReward.tid)
-                        .filter(
-                            StressReward.uid == str(agent_id),
-                            StressReward.variable == variable,
-                            StressReward.type == "variation",
-                            variation_lower_bound,
-                            _at_or_before(target_day, target_hour),
+                    def _variation_sum(upper_bound):
+                        total = (
+                            session.query(func.coalesce(func.sum(StressReward.value), 0.0))
+                            .join(Round, Round.id == StressReward.tid)
+                            .filter(
+                                StressReward.uid == str(agent_id),
+                                StressReward.variable == variable,
+                                StressReward.type == "variation",
+                                variation_lower_bound,
+                                upper_bound,
+                            )
+                            .scalar()
                         )
-                        .scalar()
+                        return float(total or 0.0)
+
+                    def _clamp(value):
+                        return max(0.0, min(1.0, value))
+
+                    payload[variable] = _clamp(
+                        anchor_value + _variation_sum(_at_or_before(target_day, target_hour))
                     )
-                    current_value = max(0.0, min(1.0, anchor_value + float(variation_sum or 0.0)))
-                    payload[variable] = current_value
+                    # The stored aggregate is the state at the start of the round: the next read
+                    # adds the variations from this round on, so storing them here too would
+                    # count twice those written before this read (e.g. by plugin agents).
+                    stored_value = _clamp(
+                        anchor_value + _variation_sum(_before(target_day, target_hour))
+                    )
 
                     existing = (
                         session.query(StressReward)
@@ -1851,14 +1864,14 @@ class OrchestratorServer:
                                 id=str(uuid.uuid4()),
                                 uid=str(agent_id),
                                 variable=variable,
-                                value=current_value,
+                                value=stored_value,
                                 type="aggregate",
                                 action=None,
                                 tid=str(round_id),
                             )
                         )
                     else:
-                        existing.value = current_value
+                        existing.value = stored_value
                 session.commit()
             return payload
         except Exception as e:

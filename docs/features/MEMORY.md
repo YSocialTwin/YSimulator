@@ -104,6 +104,15 @@ Full supported keys:
 - `memory_embedding_async`
 - `memory_importance_mode`
 
+The `yclient-memory` package does not use these keys, so changing them has no
+effect: `memory_semantic_enabled`, `memory_total_max_chars`,
+`memory_tier_a_max_chars`, `memory_tier_b_max_chars`, `memory_tier_c_max_chars`,
+`memory_tier_c_uncertainty_threshold`, `memory_digest_events_limit`,
+`memory_reflection_trigger_importance_sum`,
+`memory_reflection_max_items_per_run`, `memory_embedding_model`,
+`memory_embedding_async`, `memory_importance_mode`.
+`memory_nuance_cues_max_chars` is 900 (the package default) when not set.
+
 ## Backend Notes
 
 - Text generation can run through Ollama or vLLM, following the existing

@@ -13,7 +13,7 @@ With `agents.churn.enabled`, a daily check runs with probability `churn_probabil
 
 ## Stress and reward
 
-`stress_reward` keeps two variables per agent that move with what happens to it: a reaction, comment or share aimed at it, or a moderation event, applies a delta to stress and reward. Before it acts, an agent reads the aggregate state over the last `backward_rounds`. With `stress_reward.system.churn.enabled`, stress can push an agent off the platform. Rounds are UUIDs, so the server windows them by their real (day, hour), not by id order.
+`stress_reward` keeps two variables per agent that move with what happens to it: a reaction, comment or share aimed at it, or a moderation event, applies a delta to stress and reward. Before it acts, an agent reads its current state: the last stored aggregate plus the changes written since, so it carries over and does not expire (`backward_rounds` only bounds the sum while there is no aggregate yet). Moderation events come from plugin agents (the moderator of `y_agents_plugins`), which write their changes to the database; the YSimulator client does not produce them. With `stress_reward.system.churn.enabled`, stress can push an agent off the platform. Rounds are UUIDs, so the server windows them by their real (day, hour), not by id order.
 
 ## Where to next
 

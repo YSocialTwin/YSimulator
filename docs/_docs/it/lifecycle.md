@@ -13,7 +13,7 @@ Con `agents.churn.enabled` un controllo giornaliero scatta con probabilità `chu
 
 ## Stress e ricompensa
 
-`stress_reward` tiene due variabili per agente che si muovono con ciò che gli succede: una reazione, un commento o una condivisione rivolti a lui, o un evento di moderazione, applicano una variazione a stress e ricompensa. Prima di agire, un agente legge lo stato aggregato degli ultimi `backward_rounds`. Con `stress_reward.system.churn.enabled` lo stress può spingere un agente fuori dalla piattaforma. I round sono UUID, quindi il server li finestra per (giorno, ora) reali e non per ordine di id.
+`stress_reward` tiene due variabili per agente che si muovono con ciò che gli succede: una reazione, un commento o una condivisione rivolti a lui, o un evento di moderazione, applicano una variazione a stress e ricompensa. Prima di agire, un agente legge il suo stato attuale: l'ultimo aggregato salvato più le variazioni scritte da allora, quindi lo stato si conserva e non scade (`backward_rounds` limita la somma solo finché non c'è un aggregato). Gli eventi di moderazione vengono dagli agenti plugin (il moderatore di `y_agents_plugins`), che scrivono le variazioni nel database; il client di YSimulator non ne produce. Con `stress_reward.system.churn.enabled` lo stress può spingere un agente fuori dalla piattaforma. I round sono UUID, quindi il server li finestra per (giorno, ora) reali e non per ordine di id.
 
 ## Da dove continuare
 
