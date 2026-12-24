@@ -178,6 +178,7 @@ class SQLUserRepository(UserRepository):
                     "leaning": getattr(user, "leaning", None),
                     "archetype": getattr(user, "archetype", None),
                     "user_type": getattr(user, "user_type", None),
+                    "joined_on": getattr(user, "joined_on", None),
                 }
             finally:
                 session.close()

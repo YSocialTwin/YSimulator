@@ -265,6 +265,7 @@ def select_action(
             agent_profile.joined_on,
             current_day,
             current_hour,
+            agent_id=agent_profile.id,
         )
         filtered_likelihood["follow"] = original_follow_weight * decay_multiplier
 

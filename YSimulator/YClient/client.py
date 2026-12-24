@@ -266,6 +266,7 @@ class SimulationClient:
         self.probability_of_follow_back = agents_config.get("probability_of_follow_back", 0.0)
         self.probability_of_daily_follow = agents_config.get("probability_of_daily_follow", 0.0)
         self.max_length_thread_reading = agents_config.get("max_length_thread_reading", 5)
+        self.attention_window = agents_config.get("attention_window")
         # Share of a page kept for followed authors by the recommenders that use one.
         self.reading_from_follower_ratio = float(
             agents_config.get("reading_from_follower_ratio", 0.6)
@@ -556,6 +557,7 @@ class SimulationClient:
             num_days=self.num_days,
             num_slots_per_day=self.num_slots_per_day,
             heartbeat_interval=self.heartbeat_interval,
+            attention_window=self.attention_window,
             agent_scheduler=self._agent_scheduler,
             batch_processor=self._batch_processor,
             lifecycle_manager=self._lifecycle_manager,

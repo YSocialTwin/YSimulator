@@ -124,10 +124,8 @@ class ReplyGenerator(BaseActionGenerator):
             # Generate reply
             if agent_type == "llm":
                 # Get thread context (preceding posts/comments in chronological order)
-                # Use max_length_thread_reading from actions_likelihood config
-                max_thread_length = self.context.actions_likelihood.get(
-                    "max_length_thread_reading", 10
-                )
+                # agents.max_length_thread_reading, carried in recsys_settings
+                max_thread_length = self.context.recsys_settings.get("max_length_thread_reading", 5)
                 thread_context = ray.get(
                     self.context.server.get_thread_context.remote(
                         post_id, max_thread_length, client_id=self.context.client_id

@@ -48,13 +48,44 @@ class FollowDecayManager:
         self.server = server
         self.decay_config = decay_config
         self.logger = logger
+        # agent id -> (day, hour) of its join round; a join date never changes
+        self._join_times: Dict[str, tuple] = {}
         self.enabled = decay_config.get("enabled", False)
+
+    def _join_time(self, agent_id: Optional[str], joined_round: Optional[str]) -> Optional[tuple]:
+        """
+        Return (day, hour) of the round an agent joined in, or None if unknown.
+
+        The server assigns the join round at registration, so a profile loaded from
+        the population file usually carries none: ask the server, and fall back to
+        the profile's value.
+        """
+        if agent_id is not None and agent_id in self._join_times:
+            return self._join_times[agent_id]
+
+        if agent_id is not None:
+            user = ray.get(self.server.get_user.remote(agent_id))
+            joined_round = (user or {}).get("joined_on") or joined_round
+        if not joined_round:
+            self.logger.debug("Agent has no joined_on round, skipping decay calculation")
+            return None
+
+        info = ray.get(self.server.get_round_info.remote(joined_round))
+        if not info:
+            self.logger.debug(f"Could not find round info for agent join round {joined_round}")
+            return None
+
+        join_time = (info.get("day", 0), info.get("hour", 0))
+        if agent_id is not None:
+            self._join_times[agent_id] = join_time
+        return join_time
 
     def get_decay_multiplier(
         self,
         agent_joined_round: Optional[str],
         current_day: int,
         current_hour: int,
+        agent_id: Optional[str] = None,
     ) -> float:
         """
         Calculate decay multiplier for follow action probability.
@@ -75,24 +106,11 @@ class FollowDecayManager:
         if not self.enabled:
             return 1.0
 
-        # If agent has no joined_on date, apply no decay
-        # This should rarely happen as all agents get joined_on during registration
-        if not agent_joined_round:
-            self.logger.debug("Agent has no joined_on round, skipping decay calculation")
-            return 1.0
-
         try:
-            # Get agent's join round info from server
-            join_round_info = ray.get(self.server.get_round_info.remote(agent_joined_round))
-
-            if not join_round_info:
-                self.logger.debug(
-                    f"Could not find round info for agent join round {agent_joined_round}"
-                )
+            join_time = self._join_time(agent_id, agent_joined_round)
+            if join_time is None:
                 return 1.0
-
-            join_day = join_round_info.get("day", 0)
-            join_hour = join_round_info.get("hour", 0)
+            join_day, join_hour = join_time
 
             # Calculate elapsed rounds
             slots_per_day = self.decay_config.get("slots_per_day", 24)

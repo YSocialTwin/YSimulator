@@ -156,7 +156,7 @@ class CommentGenerator(BaseActionGenerator):
                         author_name = author_user.get("username", "Someone")
 
                 # Get thread context (preceding posts/comments in chronological order)
-                max_thread_length = self.context.recsys_settings.get("max_length_thread_reading", 3)
+                max_thread_length = self.context.recsys_settings.get("max_length_thread_reading", 5)
                 thread_context = ray.get(
                     self.context.server.get_thread_context.remote(
                         target_post, max_thread_length, client_id=self.context.client_id

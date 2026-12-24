@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- `agents.follow_action_decay` now applies to the initial agents too: the client asks the server for the join round it assigned (before, only agents added during the run decayed).
+- `agents.max_length_thread_reading` is applied to replies, which always read 10 messages.
+- `simulation.num_slots_per_day` and `agents.attention_window` reach the server: the first client to register sets them (before, always 24 and 336).
+- The server actor receives the `logging` section of `server_config.json` (`enable_actor_log`, `enable_request_log`).
+- `HybridLinearRanker` on the SQL backend takes its followed-authors candidates with `reading_from_follower_ratio`. Test: `YSimulator/tests/test_ignored_settings.py`.
 - `agents.reading_from_follower_ratio` is read by the client and applied to the recommenders that reserve part of a page for followed authors; until now every run used 0.6. The reserved share follows the current state of the graph: an unfollowed account no longer counts as followed. Runs with a value other than 0.6 need to be repeated. Test: `YSimulator/tests/test_followers_ratio.py`.
 
 ### Added

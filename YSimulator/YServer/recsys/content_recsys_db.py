@@ -1006,6 +1006,7 @@ def recommend_hybrid_linear_ranker(
     visibility_day: int,
     visibility_hour: int,
     limit: int,
+    followers_ratio: float = 0.6,
 ) -> tuple[List[str], bool]:
     """
     Hybrid content recommendation system with two-stage process (SQL backend).
@@ -1052,7 +1053,7 @@ def recommend_hybrid_linear_ranker(
     # 1. rchrono_followers
     try:
         cand1_result = recommend_rchrono_followers(
-            session, agent_id, visibility_day, visibility_hour, candidate_limit, followers_ratio=0.6
+            session, agent_id, visibility_day, visibility_hour, candidate_limit, followers_ratio
         )
         if isinstance(cand1_result, tuple):
             cand1, fb1 = cand1_result

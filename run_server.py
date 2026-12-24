@@ -27,9 +27,9 @@ configure_ray_environment()
 import ray  # noqa: E402
 
 from YSimulator.common_utils import validate_config_directory  # noqa: E402
+from YSimulator.ray_security import init_server_cluster  # noqa: E402
 from YSimulator.utils.init_db import database_exists, initialize_database  # noqa: E402
 from YSimulator.YServer.server import OrchestratorServer  # noqa: E402
-from YSimulator.ray_security import init_server_cluster  # noqa: E402
 
 
 def _configure_model_cache_env():
@@ -83,14 +83,16 @@ def build_server_simulation_config(config: dict) -> dict:
     if isinstance(stress_reward_config, dict):
         simulation_config["stress_reward"] = deepcopy(stress_reward_config)
     else:
-        enabled = config.get(
-            "stress_reward_enabled", config.get("stress_reward_annotation", False)
-        )
+        enabled = config.get("stress_reward_enabled", config.get("stress_reward_annotation", False))
         if enabled:
             simulation_config["stress_reward"] = {
                 "enabled": bool(enabled),
                 "backward_rounds": 24,
             }
+
+    logging_config = config.get("logging")
+    if isinstance(logging_config, dict):
+        simulation_config["logging"] = deepcopy(logging_config)
 
     federation_config = config.get("federation")
     if isinstance(federation_config, dict):
@@ -222,15 +224,19 @@ def _get_short_ray_temp_dir(config_dir: Path, ray_config: dict) -> Path:
         return target_dir
 
     short_roots = [
-        Path(os.environ.get("YSIM_RAY_ALIAS_ROOT", "")).expanduser()
-        if os.environ.get("YSIM_RAY_ALIAS_ROOT")
-        else None,
+        (
+            Path(os.environ.get("YSIM_RAY_ALIAS_ROOT", "")).expanduser()
+            if os.environ.get("YSIM_RAY_ALIAS_ROOT")
+            else None
+        ),
         Path("/dev/shm"),
         Path("/var/tmp"),
         Path("/tmp"),
     ]
 
-    short_roots = [root for root in short_roots if root and root.exists() and os.access(root, os.W_OK)]
+    short_roots = [
+        root for root in short_roots if root and root.exists() and os.access(root, os.W_OK)
+    ]
     target_hash = hashlib.sha1(str(target_dir).encode("utf-8")).hexdigest()[:12]
 
     for root in short_roots:

@@ -16,6 +16,7 @@ The Simulator coordinates:
 import logging
 import time
 from pathlib import Path
+from typing import Optional
 
 import ray
 
@@ -65,6 +66,7 @@ class Simulator:
         prepare_active_agents_fn=None,
         prepare_actions_fn=None,
         barrier_poll_seconds: float = 1.0,
+        attention_window: Optional[int] = None,
     ):
         """
         Initialize the Simulator.
@@ -77,6 +79,7 @@ class Simulator:
             num_days: Number of days to simulate (0 = infinite)
             num_slots_per_day: Number of time slots per day
             heartbeat_interval: Seconds between heartbeats
+            attention_window: ``agents.attention_window``, applied by the server
             agent_scheduler: AgentScheduler instance
             batch_processor: BatchProcessor instance
             lifecycle_manager: LifecycleManager instance
@@ -98,6 +101,7 @@ class Simulator:
         self.num_days = num_days
         self.num_slots_per_day = num_slots_per_day
         self.heartbeat_interval = heartbeat_interval
+        self.attention_window = attention_window
         self.agent_scheduler = agent_scheduler
         self.batch_processor = batch_processor
         self.lifecycle_manager = lifecycle_manager
@@ -134,7 +138,14 @@ class Simulator:
         """
         # Register client first so the server can keep us alive while the
         # long startup database work runs.
-        client_reg = ray.get(self.server.register_client.remote(self.client_id, self.num_days))
+        client_reg = ray.get(
+            self.server.register_client.remote(
+                self.client_id,
+                self.num_days,
+                num_slots_per_day=self.num_slots_per_day,
+                attention_window=self.attention_window,
+            )
+        )
 
         # Validate registration response has all required fields
         required_fields = ["registered", "start_day", "start_slot"]

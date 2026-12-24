@@ -955,6 +955,17 @@ class OrchestratorServer:
         """
         return self.interest_manager.store_article_topics(article_id, topic_names)
 
+    def _join_round_for(self, declared: Optional[str]) -> str:
+        """
+        The join round to register: the declared one if this simulation has it.
+
+        A population file reused from an earlier run can carry round ids of that
+        run, which would leave the agent without a join date.
+        """
+        if declared and self.get_round_info(declared):
+            return declared
+        return self.current_round_id
+
     @log_server_request
     def register_agents(self, agents: list, client_id: str = None) -> dict:
         """
@@ -1012,9 +1023,7 @@ class OrchestratorServer:
                 "language": agent_profile.language,
                 "owner": agent_profile.owner,
                 "education_level": agent_profile.education_level,
-                "joined_on": (
-                    agent_profile.joined_on if agent_profile.joined_on else self.current_round_id
-                ),  # Use agent's joined_on or current round
+                "joined_on": self._join_round_for(agent_profile.joined_on),
                 "gender": agent_profile.gender,
                 "nationality": agent_profile.nationality,
                 "round_actions": agent_profile.round_actions,
@@ -1459,7 +1468,13 @@ class OrchestratorServer:
         return result
 
     @log_server_request
-    def register_client(self, client_id: str, num_days: int = 0) -> dict:
+    def register_client(
+        self,
+        client_id: str,
+        num_days: int = 0,
+        num_slots_per_day: Optional[int] = None,
+        attention_window: Optional[int] = None,
+    ) -> dict:
         """
         Register a new client with the server.
 
@@ -1468,15 +1483,51 @@ class OrchestratorServer:
         Args:
             client_id: Unique identifier for the client
             num_days: Number of days this client plans to simulate (informational only)
+            num_slots_per_day: The client's ``simulation.num_slots_per_day``
+            attention_window: The client's ``agents.attention_window``
 
         Returns:
             dict: {"registered": bool, "start_day": int, "start_slot": int,
             "first_day": int}. ``start_day`` is the current day, ``first_day``
             the one the client first joined on, from which its duration counts.
         """
+        self._apply_client_calendar(client_id, num_slots_per_day, attention_window)
         registration = self.client_manager.register_client(client_id, num_days, self.day, self.slot)
         registration["first_day"] = self.client_runs.first_day(client_id, self.day)
         return registration
+
+    def _apply_client_calendar(
+        self, client_id: str, num_slots_per_day: Optional[int], attention_window: Optional[int]
+    ) -> None:
+        """
+        Apply the two time settings that live in the client configuration.
+
+        The server keeps one clock for everybody, so the first client that declares a
+        value sets it; a later, different one is reported and ignored.
+        """
+        declared = self.__dict__.setdefault("_client_calendar", {})
+        for name, value in (
+            ("num_slots_per_day", num_slots_per_day),
+            ("attention_window", attention_window),
+        ):
+            if value is None:
+                continue
+            value = int(value)
+            if name in declared:
+                if value != declared[name]:
+                    self.logger.warning(
+                        f"Client {client_id} asks for {name}={value}; "
+                        f"keeping {declared[name]}, set by the first client"
+                    )
+                continue
+            declared[name] = value
+            setattr(self, name, value)
+            if name == "attention_window":
+                self.interest_manager.attention_window = value
+            else:
+                self.round_manager.num_slots_per_day = value
+                self.content_recommender.num_slots_per_day = value
+                self.db.num_slots_per_day = value
 
     @log_server_request
     def complete_client(self, client_id: str) -> bool:

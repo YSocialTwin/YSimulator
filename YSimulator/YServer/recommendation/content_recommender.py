@@ -345,7 +345,7 @@ class ContentRecommender:
                 )
             elif mode == "HybridLinearRanker":
                 return content_recsys_db.recommend_hybrid_linear_ranker(
-                    session, agent_id, visibility_day, visibility_hour, limit
+                    session, agent_id, visibility_day, visibility_hour, limit, followers_ratio
                 )
             else:
                 # Random ordering (default)
