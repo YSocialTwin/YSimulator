@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional, Set
 
 from sqlalchemy.orm import Session, aliased
 
-from YSimulator.YServer.recsys.content_recsys_db import followed_ids
 from YSimulator.YServer.classes.models import (
     Follow,
     PostTopic,
@@ -18,6 +17,7 @@ from YSimulator.YServer.classes.models import (
     User_mgmt,
     UserInterest,
 )
+from YSimulator.YServer.recsys.content_recsys_db import followed_ids
 
 # Constants for hybrid linear ranker
 RECENT_AFFINITY_DISCOUNT = 0.5  # Weight for recent interactions (50% of total affinity)
