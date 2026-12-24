@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from sqlalchemy.orm import Session, aliased
 
+from YSimulator.YServer.recsys.content_recsys_db import followed_ids
 from YSimulator.YServer.classes.models import (
     Follow,
     PostTopic,
@@ -228,10 +229,7 @@ def recommend_rchrono_followers_redis(
 
     # Get followed user IDs from database using SQLAlchemy ORM
     with Session(db_engine) as session:
-        query = session.query(Follow.user_id).filter(
-            Follow.follower_id == agent_id, Follow.action == "follow"
-        )
-        followed_user_ids = set(row[0] for row in query.all())
+        followed_user_ids = followed_ids(session, agent_id)
 
     # Create mapping for efficient lookup (avoid O(n²))
     post_id_to_data = {all_post_ids[i]: posts_data[i] for i in range(len(all_post_ids))}
@@ -289,10 +287,7 @@ def recommend_rchrono_followers_popularity_redis(
 
     # Get follow relationships using SQLAlchemy ORM
     with Session(db_engine) as session:
-        query = session.query(Follow.user_id).filter(
-            Follow.follower_id == agent_id, Follow.action == "follow"
-        )
-        followed_user_ids = set(row[0] for row in query.all())
+        followed_user_ids = followed_ids(session, agent_id)
 
     # Create mapping for efficient lookup
     post_id_to_data = {all_post_ids[i]: posts_data[i] for i in range(len(all_post_ids))}

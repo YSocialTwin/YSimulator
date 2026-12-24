@@ -23,7 +23,8 @@ from typing import Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from YSimulator.YServer.classes.models import Follow, Post, Round
+from YSimulator.YServer.classes.models import Post
+from YSimulator.YServer.recsys.content_recsys_db import followed_ids
 
 FILE_NAME = "recsys_usage.csv"
 COLUMNS = ["day", "recommender", "requests", "posts", "share", "followed_posts", "followed_share"]
@@ -43,16 +44,7 @@ def followed_posts(engine, agent_id: str, post_ids: List[str]) -> Optional[int]:
     """
     try:
         with Session(engine) as session:
-            rows = (
-                session.query(Follow.user_id, Follow.action)
-                .outerjoin(Round, Follow.round == Round.id)
-                .filter(Follow.follower_id == agent_id)
-                # The initial network has no round: it comes first.
-                .order_by(Round.day.asc().nulls_first(), Round.hour.asc().nulls_first())
-                .all()
-            )
-            latest = dict((user_id, action) for user_id, action in rows)
-            followed = {user_id for user_id, action in latest.items() if action == "follow"}
+            followed = followed_ids(session, agent_id)
             if not followed:
                 return 0
             authors = dict(session.query(Post.id, Post.user_id).filter(Post.id.in_(post_ids)).all())

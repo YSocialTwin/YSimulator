@@ -7,8 +7,9 @@ All functions follow a consistent signature for easy integration with the server
 
 from typing import List
 
-from sqlalchemy import and_, desc, func, or_
+from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql import functions
 
 from YSimulator.YServer.classes.models import (
     Follow,
@@ -67,6 +68,37 @@ def recommend_random(
     )
 
     return [row[0] for row in query.all()]
+
+
+def _latest_follows(agent_id: str):
+    """
+    Each account ``agent_id`` ever followed, its follow and unfollow rows ranked newest first.
+
+    Every follow and unfollow is a row of its own. The initial network has no round: it is the oldest.
+    """
+    newest = functions.func.row_number().over(
+        partition_by=Follow.user_id,
+        order_by=(Round.day.desc().nulls_last(), Round.hour.desc().nulls_last()),
+    )
+    return (
+        select(Follow.user_id, Follow.action, newest.label("newest"))
+        .outerjoin(Round, Follow.round == Round.id)
+        .where(Follow.follower_id == agent_id)
+        .subquery()
+    )
+
+
+def currently_followed(agent_id: str):
+    """The accounts that ``agent_id`` follows now, as a subquery for ``in_``."""
+    rows = _latest_follows(agent_id)
+    return select(rows.c.user_id).where(rows.c.newest == 1, rows.c.action == "follow")
+
+
+def followed_ids(session, agent_id: str) -> set:
+    """The accounts that ``agent_id`` follows now."""
+    rows = _latest_follows(agent_id)
+    query = session.query(rows.c.user_id).filter(rows.c.newest == 1, rows.c.action == "follow")
+    return {row[0] for row in query.all()}
 
 
 def recommend_rchrono(
@@ -196,10 +228,8 @@ def recommend_rchrono_followers(
         session.query(Post.id)
         .distinct()
         .join(Round, Post.round == Round.id)
-        .join(Follow, Post.user_id == Follow.user_id)
         .filter(
-            Follow.follower_id == agent_id,
-            Follow.action == "follow",
+            Post.user_id.in_(currently_followed(agent_id)),
             or_(
                 Round.day > visibility_day,
                 and_(Round.day == visibility_day, Round.hour >= visibility_hour),
@@ -285,10 +315,8 @@ def recommend_rchrono_followers_popularity(
         session.query(Post.id)
         .distinct()
         .join(Round, Post.round == Round.id)
-        .join(Follow, Post.user_id == Follow.user_id)
         .filter(
-            Follow.follower_id == agent_id,
-            Follow.action == "follow",
+            Post.user_id.in_(currently_followed(agent_id)),
             or_(
                 Round.day > visibility_day,
                 and_(Round.day == visibility_day, Round.hour >= visibility_hour),
@@ -446,11 +474,9 @@ def recommend_common_interests(
         .join(Round, Post.round == Round.id)
         .join(PostTopic, Post.id == PostTopic.post_id)
         .join(UserInterest, PostTopic.topic_id == UserInterest.interest_id)
-        .join(Follow, Post.user_id == Follow.user_id)
         .filter(
             UserInterest.user_id == agent_id,
-            Follow.follower_id == agent_id,
-            Follow.action == "follow",
+            Post.user_id.in_(currently_followed(agent_id)),
             or_(
                 Round.day > visibility_day,
                 and_(Round.day == visibility_day, Round.hour >= visibility_hour),
@@ -555,11 +581,9 @@ def recommend_common_user_interests(
         .join(User_mgmt, Reaction.user_id == User_mgmt.id)
         .join(UserInterest1, User_mgmt.id == UserInterest1.user_id)
         .join(UserInterest2, UserInterest1.interest_id == UserInterest2.interest_id)
-        .join(Follow, User_mgmt.id == Follow.user_id)
         .filter(
             UserInterest2.user_id == agent_id,
-            Follow.follower_id == agent_id,
-            Follow.action == "follow",
+            User_mgmt.id.in_(currently_followed(agent_id)),
             or_(
                 Round.day > visibility_day,
                 and_(Round.day == visibility_day, Round.hour >= visibility_hour),

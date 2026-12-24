@@ -266,6 +266,10 @@ class SimulationClient:
         self.probability_of_follow_back = agents_config.get("probability_of_follow_back", 0.0)
         self.probability_of_daily_follow = agents_config.get("probability_of_daily_follow", 0.0)
         self.max_length_thread_reading = agents_config.get("max_length_thread_reading", 5)
+        # Share of a page kept for followed authors by the recommenders that use one.
+        self.reading_from_follower_ratio = float(
+            agents_config.get("reading_from_follower_ratio", 0.6)
+        )
 
         # Load churn configuration
         churn_config = agents_config.get("churn", {})
@@ -435,6 +439,7 @@ class SimulationClient:
             recsys_settings={
                 "recsys_mode": self.recsys_mode,
                 "recsys_n_posts": self.recsys_n_posts,
+                "followers_ratio": self.reading_from_follower_ratio,
                 "max_length_thread_reading": self.max_length_thread_reading,
             },
             opinion_dynamics_config=(

@@ -100,6 +100,7 @@ class CommentGenerator(BaseActionGenerator):
         recsys_class = recsys_class_map.get(agent_recsys_mode, RandomOrder)
         recsys_n_posts = self.context.recsys_settings.get("recsys_n_posts")
         recsys = recsys_class(n_posts=recsys_n_posts)
+        recsys.followers_ratio = self.context.recsys_settings.get("followers_ratio", 0.6)
 
         # Get recommended posts from server
         recommended_posts = recsys.get_recommendations(
