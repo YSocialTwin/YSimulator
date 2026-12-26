@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- A reaction of an agent raised the reaction count of its post by two; it now raises it by one, like a comment. Comments of human accounts now count too. Counts already stored are not recomputed.
 - A reaction of a human account raises the reaction count of the post, as an agent's does, so it weighs in the popularity feeds.
 - Follow suggestions (SQL and Redis) and the neighbours of opinion dynamics use only the follows in place: undone ones no longer count.
 - SQL `hybrid_linear_ranker` and the SQL fallbacks of the Redis hybrid ranker no longer count follows that were later undone.

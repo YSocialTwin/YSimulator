@@ -293,7 +293,8 @@ class TestReactionProcessor:
         assert result.success is True
         assert result.action_type == "LIKE"
         mock_services.post_service.add_interaction.assert_called()
-        mock_services.post_service.increment_post_reaction_count.assert_called()
+        # adding the interaction counts it: the processor must not count it again
+        mock_services.post_service.increment_post_reaction_count.assert_not_called()
 
     def test_process_reaction_with_sentiment(self, mock_services, action_context, mock_action):
         """Test reaction processing includes sentiment."""

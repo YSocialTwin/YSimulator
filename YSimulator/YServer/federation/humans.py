@@ -233,6 +233,8 @@ class HumanGateway:
                 post.shared_from = parent.id
         s.add(post)
         s.flush()
+        if kind == "comment":
+            self._count_on_post(s, parent.id)
         for tag in dict.fromkeys(re.findall(r"#(\w+)", text)):
             h = s.scalars(select(Hashtag).where(Hashtag.hashtag == "#" + tag)).first()
             if h is None:
@@ -271,6 +273,17 @@ class HumanGateway:
                 ):
                     s.add(FederationCrosspost(post_id=post_id, member=t["member"], text=t["text"]))
 
+    @staticmethod
+    def _count_on_post(s, post_id) -> None:
+        """A reaction or a comment makes a post more popular, as the ones of the agents do."""
+        from YSimulator.YServer.classes.models import Post
+
+        s.execute(
+            update(Post)
+            .where(Post.id == post_id)
+            .values(reaction_count=func.coalesce(Post.reaction_count, 0) + 1)
+        )
+
     def _reaction(self, s, uid, rnd, act) -> dict:
         from YSimulator.YServer.classes.models import Post, Reaction
 
@@ -279,12 +292,7 @@ class HumanGateway:
         pid = self._ref(act, "post_id")
         if s.get(Post, pid) is None:
             raise LookupError("post")
-        # as for the reaction of an agent, the post gets more popular
-        s.execute(
-            update(Post)
-            .where(Post.id == pid)
-            .values(reaction_count=func.coalesce(Post.reaction_count, 0) + 1)
-        )
+        self._count_on_post(s, pid)
         s.add(
             Reaction(
                 id=str(uuid.uuid4()), post_id=pid, user_id=uid, type=act["reaction"], round=rnd

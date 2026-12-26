@@ -55,20 +55,6 @@ class ReactionProcessor(BaseActionProcessor):
             # Create the reaction/interaction
             success = self.services.post_service.add_interaction(interaction_data)
 
-            # Increment reaction count for the post
-            if success:
-                count_updated = self.services.post_service.increment_post_reaction_count(
-                    action.target_post_id
-                )
-                if count_updated:
-                    self.logger.info(
-                        f"Incremented reaction count for post {action.target_post_id}after {action.action_type}by agent {action.agent_id}"
-                    )
-                else:
-                    self.logger.warning(
-                        f"Failed to increment reaction count for post {action.target_post_id}"
-                    )
-
             # Save sentiment for reactions
             self._save_reaction_sentiment(action, context)
 
