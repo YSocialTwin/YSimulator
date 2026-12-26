@@ -7,7 +7,7 @@ Time the SQL feeds on a synthetic database of a long run, and compare them with 
 
 ``compare`` runs each feed of the working tree and of the given git revision for the same
 agents and checks that the sequences of ordering keys are the same (posts with equal keys may
-come in any order).
+come in any order). The topic search differs from revisions that ordered it by the round id.
 """
 
 import argparse
@@ -142,9 +142,9 @@ class World:
             return ["random fallback"]
         out = []
         for post in posts:
-            day, hour, rid, count = session.execute(
+            day, hour, count = session.execute(
                 text(
-                    "select r.day,r.hour,r.id,p.reaction_count from post p "
+                    "select r.day,r.hour,p.reaction_count from post p "
                     "join rounds r on r.id=p.round where p.id=:p"
                 ),
                 {"p": post},
@@ -173,7 +173,7 @@ class World:
                     ),
                     {"p": post, "a": agent},
                 ).scalar()
-            out.append((rid,) if feed == "search" else (score, day, hour))
+            out.append((score, day, hour))
         return out
 
 

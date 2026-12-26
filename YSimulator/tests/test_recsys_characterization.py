@@ -160,12 +160,16 @@ def test_search_posts_by_topic(world):
                     for _, p, t in world.post_topics
                     if t == topic and world.posts[p]["user"] != agent
                 ]
-                # Today: ordered by the id of the round (see the plan, B2).
-                expected = world.top(matching, lambda p: world.posts[p]["round"], limit)
-                assert [world.posts[p]["round"] for p in got] == [
-                    world.posts[p]["round"] for p in expected
-                ]
+                expected = world.top(matching, world.when, limit)
+                assert [world.when(p) for p in got] == [world.when(p) for p in expected]
                 assert set(got) <= set(matching)
+
+
+def test_recent_posts_are_those_of_the_latest_rounds(world):
+    got = SQLPostRepository(world.engine).get_recent_posts(40)
+
+    expected = world.top(list(world.posts), world.when, 40)
+    assert [world.when(p) for p in got] == [world.when(p) for p in expected]
 
 
 def test_latest_agent_opinion(world):

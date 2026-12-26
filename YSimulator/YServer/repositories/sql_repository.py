@@ -71,8 +71,9 @@ from .base_repository import (
     UserRepository,
 )
 
-# Above this many posts a topic is searched from the rounds (search_posts_by_topic).
+# Above this many posts a topic is searched from the latest days (search_posts_by_topic).
 TOPIC_SORT_LIMIT = 2000
+TOPIC_SCAN_DAYS = 7
 
 
 def _latest_opinion(session: Session, agent_id: str, topic_id: str):
@@ -486,7 +487,13 @@ class SQLPostRepository(PostRepository):
         try:
             session = Session(self.engine)
             try:
-                posts = session.query(Post.id).order_by(Post.round.desc()).limit(limit).all()
+                posts = (
+                    session.query(Post.id)
+                    .select_from(ordered_join(Round, (Post, Post.round == Round.id)))
+                    .order_by(Round.day.desc(), Round.hour.desc())
+                    .limit(limit)
+                    .all()
+                )
                 return [post[0] for post in posts]
             finally:
                 session.close()
@@ -652,9 +659,15 @@ class SQLPostRepository(PostRepository):
         try:
             session = Session(self.engine)
             try:
+                matches = (
+                    PostTopic.topic_id == topic_id,
+                    Post.user_id != agent_id,  # Model uses user_id not author
+                )
+                newest_first = (Round.day.desc(), Round.hour.desc())
+
                 # A topic with few posts is read from the topic and sorted. For a frequent
-                # one, that sorts its whole history: walk the rounds instead and stop at
-                # ``limit`` matches (which, for a rare topic, would read every post).
+                # one, that sorts its whole history: walk the latest days instead, and stop
+                # at ``limit`` matches.
                 frequent = (
                     session.query(PostTopic.post_id)
                     .filter(PostTopic.topic_id == topic_id)
@@ -663,26 +676,34 @@ class SQLPostRepository(PostRepository):
                     .first()
                     is not None
                 )
+                posts = []
                 if frequent:
-                    query = session.query(Post.id).select_from(
-                        ordered_join(
-                            Round,
-                            (Post, Post.round == Round.id),
-                            (PostTopic, PostTopic.post_id == Post.id),
+                    last_day = session.query(func.max(Round.day)).scalar()
+                    posts = (
+                        session.query(Post.id)
+                        .select_from(
+                            ordered_join(
+                                Round,
+                                (Post, Post.round == Round.id),
+                                (PostTopic, PostTopic.post_id == Post.id),
+                            )
                         )
+                        .filter(Round.day > last_day - TOPIC_SCAN_DAYS, *matches)
+                        .order_by(*newest_first)
+                        .limit(limit)
+                        .all()
                     )
-                    newest_first = Round.id.desc()
-                else:
-                    query = session.query(Post.id).join(PostTopic, Post.id == PostTopic.post_id)
-                    newest_first = Post.round.desc()
-
-                posts = (
-                    query.filter(PostTopic.topic_id == topic_id)
-                    .filter(Post.user_id != agent_id)  # Model uses user_id not author
-                    .order_by(newest_first)
-                    .limit(limit)
-                    .all()
-                )
+                # A topic nobody writes about any more: its latest posts are older.
+                if len(posts) < limit:
+                    posts = (
+                        session.query(Post.id)
+                        .join(PostTopic, Post.id == PostTopic.post_id)
+                        .join(Round, Post.round == Round.id)
+                        .filter(*matches)
+                        .order_by(*newest_first)
+                        .limit(limit)
+                        .all()
+                    )
                 return [post[0] for post in posts]
             finally:
                 session.close()

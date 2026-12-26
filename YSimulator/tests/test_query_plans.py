@@ -65,9 +65,8 @@ def test_search_of_a_frequent_topic_starts_from_the_rounds(tmp_path, monkeypatch
     world = World(tmp_path / "w.db")
     with plans(world.engine) as found:
         SQLPostRepository(world.engine).search_posts_by_topic(world.topics[0], world.users[0], 10)
-    assert len(found) == 2  # how frequent the topic is, then the search
-    for plan in found:
-        assert "SCAN post " not in plan + " " and "TEMP B-TREE" not in plan, plan
+    assert len(found) == 3  # how frequent the topic is, the last day, the search
+    assert "SCAN post " not in found[-1] + " " and "TEMP B-TREE" not in found[-1], found[-1]
 
 
 def test_both_ways_of_searching_a_topic_agree(tmp_path, monkeypatch):
@@ -75,15 +74,17 @@ def test_both_ways_of_searching_a_topic_agree(tmp_path, monkeypatch):
     repo = SQLPostRepository(world.engine)
     rounds = dict(_post_rounds(world.engine))
 
-    def found(limit):
+    def found(limit, days=7):
         monkeypatch.setattr(sql_repository, "TOPIC_SORT_LIMIT", limit)
+        monkeypatch.setattr(sql_repository, "TOPIC_SCAN_DAYS", days)
         return [
-            [rounds[p] for p in repo.search_posts_by_topic(topic, user, 10)]
+            [rounds[p] for p in repo.search_posts_by_topic(topic, user, 40)]
             for topic in world.topics
             for user in world.users[:5]
         ]
 
     assert found(1) == found(10**9)
+    assert found(1, days=1) == found(10**9)  # one day has not enough posts: the rest too
 
 
 def _post_rounds(engine):

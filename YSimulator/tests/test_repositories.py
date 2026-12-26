@@ -243,7 +243,11 @@ class TestSQLPostRepository:
         """Test getting recent posts."""
         mock_session = Mock(spec=Session)
         mock_query = Mock()
-        mock_query.order_by().limit().all.return_value = [("post1",), ("post2",), ("post3",)]
+        mock_query.select_from().order_by().limit().all.return_value = [
+            ("post1",),
+            ("post2",),
+            ("post3",),
+        ]
         mock_session.query.return_value = mock_query
 
         with patch(
