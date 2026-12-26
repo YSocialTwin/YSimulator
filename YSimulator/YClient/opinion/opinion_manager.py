@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 import ray
 
 from YSimulator.YClient import server_reads
+from YSimulator.YClient.profile_lookup import find_profile
 
 
 class OpinionManager:
@@ -142,7 +143,7 @@ class OpinionManager:
                 return {"topics": [], "opinions": {}, "opinion_values": {}}
 
             # Get agent profile
-            agent_profile = next((a for a in self.agent_profiles if a.id == agent_id), None)
+            agent_profile = find_profile(self.agent_profiles, agent_id)
             if not agent_profile or not agent_profile.opinions:
                 return {"topics": [], "opinions": {}, "opinion_values": {}}
 
@@ -224,7 +225,7 @@ class OpinionManager:
             float: Opinion value in [0, 1] range
         """
         # Get agent profile to determine if LLM or rule-based
-        agent_profile = next((a for a in self.agent_profiles if a.id == agent_id), None)
+        agent_profile = find_profile(self.agent_profiles, agent_id)
 
         return self.inferencer.infer_opinion(
             agent_profile=agent_profile,

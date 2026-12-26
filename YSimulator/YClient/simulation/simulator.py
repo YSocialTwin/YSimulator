@@ -21,6 +21,7 @@ from typing import Optional
 import ray
 
 from YSimulator.YClient import federation as _federation
+from YSimulator.YClient.profile_lookup import find_profile
 from YSimulator.YClient.simulation.agent_scheduler import AgentScheduler
 from YSimulator.YClient.simulation.batch_processor import BatchProcessor
 from YSimulator.YClient.simulation.lifecycle_manager import LifecycleManager
@@ -600,7 +601,7 @@ class Simulator:
         """
         for action in actions:
             # Get agent username from agent_id
-            agent_profile = next((a for a in self.agent_profiles if a.id == action.agent_id), None)
+            agent_profile = find_profile(self.agent_profiles, action.agent_id)
             agent_name = agent_profile.username if agent_profile else str(action.agent_id)
 
             # Normalize action type to method name (lowercase)

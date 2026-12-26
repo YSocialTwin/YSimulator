@@ -14,6 +14,7 @@ from YSimulator.YClient import server_reads
 from YSimulator.YClient.opinion_dynamics.confidence_bound import bounded_confidence
 from YSimulator.YClient.opinion_dynamics.llm_evaluation import llm_evaluation
 from YSimulator.YClient.opinion_dynamics.utils import get_opinion_group
+from YSimulator.YClient.profile_lookup import find_profile
 
 
 class OpinionCalculator:
@@ -87,7 +88,7 @@ class OpinionCalculator:
             # Validate model selection
             if model_name == "llm_evaluation":
                 # Check if this is an LLM agent
-                agent_profile = next((a for a in agent_profiles if a.id == agent_id), None)
+                agent_profile = find_profile(agent_profiles, agent_id)
                 if not agent_profile or not agent_profile.llm:
                     self.logger.error(
                         f"llm_evaluation model can only be used with LLM agents. "
@@ -120,7 +121,7 @@ class OpinionCalculator:
                 if not topic_name:
                     continue
 
-                agent_profile = next((a for a in agent_profiles if a.id == agent_id), None)
+                agent_profile = find_profile(agent_profiles, agent_id)
                 stubborn_topics = getattr(agent_profile, "stubborn_topics", {}) or {}
                 if bool(stubborn_topics.get(str(topic_name), False)):
                     continue
