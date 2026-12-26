@@ -17,7 +17,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import select
+from sqlalchemy import func, select
 from y_web.sdk import gettext as _
 from y_web.sdk import routes
 from y_web.sdk.commons.display_time import (
@@ -995,26 +995,36 @@ def get_thread(exp_id, post_id):
         "likes": len(
             list(
                 db.session.scalars(
-                    select(Reactions).filter_by(post_id=root_post.id, type="like")
+                    select(Reactions).where(
+                        Reactions.post_id == root_post.id,
+                        func.lower(Reactions.type) == "like",
+                    )
                 ).all()
             )
         ),
         "dislikes": len(
             list(
                 db.session.scalars(
-                    select(Reactions).filter_by(post_id=root_post.id, type="dislike")
+                    select(Reactions).where(
+                        Reactions.post_id == root_post.id,
+                        func.lower(Reactions.type) == "dislike",
+                    )
                 ).all()
             )
         ),
         "is_liked": db.session.scalars(
-            select(Reactions).filter_by(
-                post_id=root_post.id, user_id=exp_user_id, type="like"
+            select(Reactions).where(
+                Reactions.post_id == root_post.id,
+                Reactions.user_id == exp_user_id,
+                func.lower(Reactions.type) == "like",
             )
         ).first()
         is None,
         "is_disliked": db.session.scalars(
-            select(Reactions).filter_by(
-                post_id=root_post.id, user_id=exp_user_id, type="dislike"
+            select(Reactions).where(
+                Reactions.post_id == root_post.id,
+                Reactions.user_id == exp_user_id,
+                func.lower(Reactions.type) == "dislike",
             )
         ).first()
         is None,
@@ -1084,26 +1094,36 @@ def get_thread(exp_id, post_id):
             "likes": len(
                 list(
                     db.session.scalars(
-                        select(Reactions).filter_by(post_id=post.id, type="like")
+                        select(Reactions).where(
+                            Reactions.post_id == post.id,
+                            func.lower(Reactions.type) == "like",
+                        )
                     ).all()
                 )
             ),
             "dislikes": len(
                 list(
                     db.session.scalars(
-                        select(Reactions).filter_by(post_id=post.id, type="dislike")
+                        select(Reactions).where(
+                            Reactions.post_id == post.id,
+                            func.lower(Reactions.type) == "dislike",
+                        )
                     ).all()
                 )
             ),
             "is_liked": db.session.scalars(
-                select(Reactions).filter_by(
-                    post_id=post.id, user_id=exp_user_id, type="like"
+                select(Reactions).where(
+                    Reactions.post_id == post.id,
+                    Reactions.user_id == exp_user_id,
+                    func.lower(Reactions.type) == "like",
                 )
             ).first()
             is None,
             "is_disliked": db.session.scalars(
-                select(Reactions).filter_by(
-                    post_id=post.id, user_id=exp_user_id, type="dislike"
+                select(Reactions).where(
+                    Reactions.post_id == post.id,
+                    Reactions.user_id == exp_user_id,
+                    func.lower(Reactions.type) == "dislike",
                 )
             ).first()
             is None,
@@ -1557,14 +1577,15 @@ def notifications_page(exp_id):
             .order_by(Reactions.id.desc())
             .limit(100)
         ).all():
-            if r.type not in ("like", "dislike"):
+            kind = str(r.type or "").lower()  # the HPC agents store "LIKE"
+            if kind not in ("like", "dislike"):
                 continue
             items.append(
                 {
-                    "kind": r.type,
+                    "kind": kind,
                     "key": r.round * 10 + 1,
                     "who": _user_card(r.user_id, cache),
-                    "text": _("liked your post") if r.type == "like" else _("disliked your post"),
+                    "text": _("liked your post") if kind == "like" else _("disliked your post"),
                     "when": _when(r.round),
                     "following": r.user_id in following,
                     "snippet": my_posts[r.post_id].tweet[:220],
