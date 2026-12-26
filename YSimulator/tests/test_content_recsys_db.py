@@ -564,8 +564,8 @@ class TestRecommendCommonInterests(unittest.TestCase):
                 assert "post4" in result
                 assert "post5" in result
                 assert used_fallback is False
-                # Verify joins for PostTopic, UserInterest, Follow
-                assert mock_query1.join.call_count >= 3
+                # Posts are read from the rounds, joined with their topics and the interests
+                assert mock_query1.select_from.called
 
     def test_common_interests_fills_additional(self):
         """Test filling with additional posts when follower posts insufficient."""
@@ -626,10 +626,6 @@ class TestRecommendCommonUserInterests(unittest.TestCase):
                     mock_desc.return_value = Mock()
                     mock_func.count.return_value = Mock()
 
-                    # Mock aliased to return mocks for UserInterest1, UserInterest2, and additional aliases
-                    # Function calls aliased 4 times: 2 for first query + 2 for additional query
-                    mock_aliased.side_effect = [Mock(), Mock(), Mock(), Mock()]
-
                     mock_session = Mock(spec=Session)
 
                     # First query for posts from followers with common interests (limit=3)
@@ -667,8 +663,9 @@ class TestRecommendCommonUserInterests(unittest.TestCase):
                     assert "post4" in result
                     assert "post5" in result
                     assert used_fallback is False
-                    # Verify aliased was called 4 times (2 for first query, 2 for additional)
-                    assert mock_aliased.call_count == 4
+                    # The interests are grouped by topic, not joined through user aliases
+                    assert not mock_aliased.called
+                    assert mock_query1.select_from.called and mock_query2.select_from.called
 
     def test_common_user_interests_fills_additional(self):
         """Test filling with additional posts from non-followers."""

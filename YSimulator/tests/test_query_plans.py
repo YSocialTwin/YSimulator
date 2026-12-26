@@ -99,12 +99,14 @@ def _post_rounds(engine):
         "rchrono_followers",
         "rchrono_followers_popularity",
         "rchrono_comments",
+        "common_interests",
+        "common_user_interests",
     ],
 )
-def test_chronological_feeds_start_from_the_visible_rounds(tmp_path, feed):
+def test_feeds_start_from_the_visible_rounds(tmp_path, feed):
     world = World(tmp_path / "w.db")
     args = [world.users[0], 5, 0, 10]
-    if "followers" in feed:
+    if "followers" in feed or "interests" in feed:
         args.append(0.6)
     with plans(world.engine) as found, Session(world.engine) as session:
         assert getattr(feeds, f"recommend_{feed}")(session, *args)

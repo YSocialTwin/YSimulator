@@ -102,13 +102,30 @@ def followed_ids(session, agent_id: str) -> set:
     return {row[0] for row in query.all()}
 
 
-def _from_rounds(session, *columns):
+def _agent_interests(agent_id: str):
+    """
+    The interests of the agent with the number of rows of each.
+
+    ``user_interest`` keeps a row per interaction: grouping them first keeps the feeds from
+    multiplying every post by the whole history of the agent.
+    """
+    return (
+        select(UserInterest.interest_id, functions.count().label("times"))
+        .where(UserInterest.user_id == agent_id)
+        .group_by(UserInterest.interest_id)
+        .subquery()
+    )
+
+
+def _from_rounds(session, *columns, then=()):
     """
     A query over the posts and their rounds, read from the rounds.
 
     The visible rounds are few, the posts grow with every simulated day (see ``ordered_join``).
     """
-    return session.query(*columns).select_from(ordered_join(Round, (Post, Post.round == Round.id)))
+    return session.query(*columns).select_from(
+        ordered_join(Round, (Post, Post.round == Round.id), *then)
+    )
 
 
 def recommend_rchrono(
@@ -466,15 +483,16 @@ def recommend_common_interests(
     follower_posts_limit = int(limit * followers_ratio)
     additional_posts_limit = limit - follower_posts_limit
 
+    interests = _agent_interests(agent_id)
+    matching = (
+        (PostTopic, PostTopic.post_id == Post.id),
+        (interests, interests.c.interest_id == PostTopic.topic_id),
+    )
+
     # Get posts matching user's interests from followers
     query = (
-        session.query(Post.id)
-        .distinct()
-        .join(Round, Post.round == Round.id)
-        .join(PostTopic, Post.id == PostTopic.post_id)
-        .join(UserInterest, PostTopic.topic_id == UserInterest.interest_id)
+        _from_rounds(session, Post.id, then=matching)
         .filter(
-            UserInterest.user_id == agent_id,
             Post.user_id.in_(currently_followed(agent_id)),
             or_(
                 Round.day > visibility_day,
@@ -483,7 +501,7 @@ def recommend_common_interests(
             Post.user_id != agent_id,
         )
         .group_by(Post.id)
-        .order_by(desc(func.count(PostTopic.topic_id)), desc(Round.day), desc(Round.hour))
+        .order_by(desc(func.sum(interests.c.times)), desc(Round.day), desc(Round.hour))
         .limit(follower_posts_limit)
     )
 
@@ -493,13 +511,8 @@ def recommend_common_interests(
     if len(post_ids) < limit and additional_posts_limit > 0:
         if post_ids:
             query_additional = (
-                session.query(Post.id)
-                .distinct()
-                .join(Round, Post.round == Round.id)
-                .join(PostTopic, Post.id == PostTopic.post_id)
-                .join(UserInterest, PostTopic.topic_id == UserInterest.interest_id)
+                _from_rounds(session, Post.id, then=matching)
                 .filter(
-                    UserInterest.user_id == agent_id,
                     or_(
                         Round.day > visibility_day,
                         and_(Round.day == visibility_day, Round.hour >= visibility_hour),
@@ -508,18 +521,13 @@ def recommend_common_interests(
                     Post.id.notin_(post_ids),
                 )
                 .group_by(Post.id)
-                .order_by(desc(func.count(PostTopic.topic_id)), desc(Round.day), desc(Round.hour))
+                .order_by(desc(func.sum(interests.c.times)), desc(Round.day), desc(Round.hour))
                 .limit(additional_posts_limit)
             )
         else:
             query_additional = (
-                session.query(Post.id)
-                .distinct()
-                .join(Round, Post.round == Round.id)
-                .join(PostTopic, Post.id == PostTopic.post_id)
-                .join(UserInterest, PostTopic.topic_id == UserInterest.interest_id)
+                _from_rounds(session, Post.id, then=matching)
                 .filter(
-                    UserInterest.user_id == agent_id,
                     or_(
                         Round.day > visibility_day,
                         and_(Round.day == visibility_day, Round.hour >= visibility_hour),
@@ -527,7 +535,7 @@ def recommend_common_interests(
                     Post.user_id != agent_id,
                 )
                 .group_by(Post.id)
-                .order_by(desc(func.count(PostTopic.topic_id)), desc(Round.day), desc(Round.hour))
+                .order_by(desc(func.sum(interests.c.times)), desc(Round.day), desc(Round.hour))
                 .limit(additional_posts_limit)
             )
 
@@ -567,21 +575,21 @@ def recommend_common_user_interests(
     follower_posts_limit = int(limit * followers_ratio)
     additional_posts_limit = limit - follower_posts_limit
 
-    # Alias for user interests
-    UserInterest1 = aliased(UserInterest)
-    UserInterest2 = aliased(UserInterest)
+    # A reaction counts once for every interest row of its author on a topic of the agent,
+    # times the rows of the agent on that topic.
+    interests = _agent_interests(agent_id)
+    score = func.sum(interests.c.times).label("reaction_count")
+    matching = (
+        (Reaction, Reaction.post_id == Post.id),
+        (User_mgmt, User_mgmt.id == Reaction.user_id),
+        (UserInterest, UserInterest.user_id == User_mgmt.id),
+        (interests, interests.c.interest_id == UserInterest.interest_id),
+    )
 
     # Get posts reacted to by users with common interests who are followers
     query = (
-        session.query(Post.id, func.count(Reaction.id).label("reaction_count"))
-        .distinct()
-        .join(Round, Post.round == Round.id)
-        .join(Reaction, Post.id == Reaction.post_id)
-        .join(User_mgmt, Reaction.user_id == User_mgmt.id)
-        .join(UserInterest1, User_mgmt.id == UserInterest1.user_id)
-        .join(UserInterest2, UserInterest1.interest_id == UserInterest2.interest_id)
+        _from_rounds(session, Post.id, score, then=matching)
         .filter(
-            UserInterest2.user_id == agent_id,
             User_mgmt.id.in_(currently_followed(agent_id)),
             or_(
                 Round.day > visibility_day,
@@ -599,23 +607,9 @@ def recommend_common_user_interests(
     # Get additional from non-followers with common interests
     if len(post_ids) < limit and additional_posts_limit > 0:
         if post_ids:
-            # Recreate aliases for the additional query
-            UserInterest1_add = aliased(UserInterest)
-            UserInterest2_add = aliased(UserInterest)
-
             query_additional = (
-                session.query(Post.id, func.count(Reaction.id).label("reaction_count"))
-                .distinct()
-                .join(Round, Post.round == Round.id)
-                .join(Reaction, Post.id == Reaction.post_id)
-                .join(User_mgmt, Reaction.user_id == User_mgmt.id)
-                .join(UserInterest1_add, User_mgmt.id == UserInterest1_add.user_id)
-                .join(
-                    UserInterest2_add,
-                    UserInterest1_add.interest_id == UserInterest2_add.interest_id,
-                )
+                _from_rounds(session, Post.id, score, then=matching)
                 .filter(
-                    UserInterest2_add.user_id == agent_id,
                     or_(
                         Round.day > visibility_day,
                         and_(Round.day == visibility_day, Round.hour >= visibility_hour),
