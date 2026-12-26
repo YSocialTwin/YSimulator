@@ -22,6 +22,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Fixed-order recommenders: `fixed:<name>` (defined by the experiment's scenario in Scenario Design) is a supported content recommender; the feed shows only the posts listed in `fixed_recsys_order`, in that order. Reader: `y_web/sdk/fixed_recsys.py` of the core. Test: `YSimulator/tests/test_fixed_recsys_modes.py`.
 
 ### Changed
+- Long runs: the SQL topic search no longer sorts every post of a frequent topic: it walks the rounds and stops at the first matches. Same posts in the same order as before. Test: `YSimulator/tests/test_query_plans.py`.
 - Long runs: index on `agent_opinion (agent_id, topic_id, tid, id)`, also added at start-up to existing databases. Reading the latest opinion no longer scans the whole history. Test: `YSimulator/tests/test_query_plans.py`.
 - `ysocial_platform/` serves the HPC runtime only (`simulator_types = (HPC,)`): the Flask pair YServer/YClient has its own platform in its repository, so the provider declares no Standard runtime. The pages of the platform stay here and work on their own.
 

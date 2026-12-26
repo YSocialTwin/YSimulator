@@ -8,7 +8,8 @@ from contextlib import contextmanager
 from sqlalchemy import event, inspect, text
 
 from YSimulator.tests.recsys_fixture import World
-from YSimulator.YServer.repositories.sql_repository import SQLInterestRepository
+from YSimulator.YServer.repositories import sql_repository
+from YSimulator.YServer.repositories.sql_repository import SQLInterestRepository, SQLPostRepository
 from YSimulator.YServer.schema_migrations import ensure_moderation_schema
 
 
@@ -49,3 +50,34 @@ def test_latest_opinion_uses_the_index(tmp_path):
             world.users[0], world.topics[0]
         )
     assert found and all("idx_agent_opinion_agent_topic" in plan for plan in found), found
+
+
+def test_search_of_a_frequent_topic_starts_from_the_rounds(tmp_path, monkeypatch):
+    monkeypatch.setattr(sql_repository, "TOPIC_SORT_LIMIT", 1)
+    world = World(tmp_path / "w.db")
+    with plans(world.engine) as found:
+        SQLPostRepository(world.engine).search_posts_by_topic(world.topics[0], world.users[0], 10)
+    assert len(found) == 2  # how frequent the topic is, then the search
+    for plan in found:
+        assert "SCAN post " not in plan + " " and "TEMP B-TREE" not in plan, plan
+
+
+def test_both_ways_of_searching_a_topic_agree(tmp_path, monkeypatch):
+    world = World(tmp_path / "w.db")
+    repo = SQLPostRepository(world.engine)
+    rounds = dict(_post_rounds(world.engine))
+
+    def found(limit):
+        monkeypatch.setattr(sql_repository, "TOPIC_SORT_LIMIT", limit)
+        return [
+            [rounds[p] for p in repo.search_posts_by_topic(topic, user, 10)]
+            for topic in world.topics
+            for user in world.users[:5]
+        ]
+
+    assert found(1) == found(10**9)
+
+
+def _post_rounds(engine):
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT id, round FROM post")).all()

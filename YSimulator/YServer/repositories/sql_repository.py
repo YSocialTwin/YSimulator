@@ -59,6 +59,7 @@ from YSimulator.YServer.classes.models import (
     UserInterest,
     Website,
 )
+from YSimulator.YServer.recsys.ordered_join import ordered_join
 
 from .base_repository import (
     ArticleRepository,
@@ -69,6 +70,9 @@ from .base_repository import (
     RecommendationRepository,
     UserRepository,
 )
+
+# Above this many posts a topic is searched from the rounds (search_posts_by_topic).
+TOPIC_SORT_LIMIT = 2000
 
 
 class SQLUserRepository(UserRepository):
@@ -628,12 +632,34 @@ class SQLPostRepository(PostRepository):
         try:
             session = Session(self.engine)
             try:
-                posts = (
-                    session.query(Post.id)
-                    .join(PostTopic, Post.id == PostTopic.post_id)
+                # A topic with few posts is read from the topic and sorted. For a frequent
+                # one, that sorts its whole history: walk the rounds instead and stop at
+                # ``limit`` matches (which, for a rare topic, would read every post).
+                frequent = (
+                    session.query(PostTopic.post_id)
                     .filter(PostTopic.topic_id == topic_id)
+                    .offset(TOPIC_SORT_LIMIT)
+                    .limit(1)
+                    .first()
+                    is not None
+                )
+                if frequent:
+                    query = session.query(Post.id).select_from(
+                        ordered_join(
+                            Round,
+                            (Post, Post.round == Round.id),
+                            (PostTopic, PostTopic.post_id == Post.id),
+                        )
+                    )
+                    newest_first = Round.id.desc()
+                else:
+                    query = session.query(Post.id).join(PostTopic, Post.id == PostTopic.post_id)
+                    newest_first = Post.round.desc()
+
+                posts = (
+                    query.filter(PostTopic.topic_id == topic_id)
                     .filter(Post.user_id != agent_id)  # Model uses user_id not author
-                    .order_by(Post.round.desc())
+                    .order_by(newest_first)
                     .limit(limit)
                     .all()
                 )
