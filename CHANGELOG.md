@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- On PostgreSQL the SQL feeds by followers, comments and interests failed (`SELECT DISTINCT` / `GROUP BY` errors) and returned nothing. Test: `YSimulator/tests/test_recsys_postgresql.py` (needs `YSIM_TEST_POSTGRES_URL`).
 - The topic search and the list of recent posts were ordered by the round id, a random UUID: "recent" posts came from any day of the run. They are now ordered by day and hour.
 - The latest opinion of an agent was chosen by the round id, a random UUID, so an older opinion could be read and then updated. It is now the one of the latest day and hour.
 - Python older than 3.13 did not report an IPv4-mapped loopback address (`::ffff:127.0.0.1`) as loopback: the server refused to start, saying that the Ray ports were reachable from the network. Test: `YSimulator/tests/test_ray_security.py`.

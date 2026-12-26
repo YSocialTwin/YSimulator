@@ -249,7 +249,6 @@ def recommend_rchrono_followers(
     # Get posts from followed users
     query_followers = (
         _from_rounds(session, Post.id)
-        .distinct()
         .filter(
             Post.user_id.in_(currently_followed(agent_id)),
             or_(
@@ -333,7 +332,6 @@ def recommend_rchrono_followers_popularity(
     # Query 1: Get posts from followers (ordered by popularity)
     query_followers = (
         _from_rounds(session, Post.id)
-        .distinct()
         .filter(
             Post.user_id.in_(currently_followed(agent_id)),
             or_(
@@ -448,7 +446,7 @@ def recommend_rchrono_comments(
             Post.user_id != agent_id,
             or_(Post.comment_to.is_(None), Post.comment_to == "-1"),
         )
-        .group_by(Post.id)
+        .group_by(Post.id, Round.day, Round.hour)
         .order_by(desc(func.count(CommentPost.id)), desc(Round.day), desc(Round.hour))
         .limit(limit)
     )
@@ -499,7 +497,7 @@ def recommend_common_interests(
             ),
             Post.user_id != agent_id,
         )
-        .group_by(Post.id)
+        .group_by(Post.id, Round.day, Round.hour)
         .order_by(desc(func.sum(interests.c.times)), desc(Round.day), desc(Round.hour))
         .limit(follower_posts_limit)
     )
@@ -519,7 +517,7 @@ def recommend_common_interests(
                     Post.user_id != agent_id,
                     Post.id.notin_(post_ids),
                 )
-                .group_by(Post.id)
+                .group_by(Post.id, Round.day, Round.hour)
                 .order_by(desc(func.sum(interests.c.times)), desc(Round.day), desc(Round.hour))
                 .limit(additional_posts_limit)
             )
@@ -533,7 +531,7 @@ def recommend_common_interests(
                     ),
                     Post.user_id != agent_id,
                 )
-                .group_by(Post.id)
+                .group_by(Post.id, Round.day, Round.hour)
                 .order_by(desc(func.sum(interests.c.times)), desc(Round.day), desc(Round.hour))
                 .limit(additional_posts_limit)
             )
@@ -596,7 +594,7 @@ def recommend_common_user_interests(
             ),
             Post.user_id != agent_id,
         )
-        .group_by(Post.id)
+        .group_by(Post.id, Round.day, Round.hour)
         .order_by(desc("reaction_count"), desc(Round.day), desc(Round.hour))
         .limit(follower_posts_limit)
     )
@@ -616,7 +614,7 @@ def recommend_common_user_interests(
                     Post.user_id != agent_id,
                     Post.id.notin_(post_ids),
                 )
-                .group_by(Post.id)
+                .group_by(Post.id, Round.day, Round.hour)
                 .order_by(desc("reaction_count"), desc(Round.day), desc(Round.hour))
                 .limit(additional_posts_limit)
             )
@@ -654,7 +652,6 @@ def recommend_similar_users_react(
 
     query = (
         session.query(Post.id)
-        .distinct()
         .join(Round, Post.round == Round.id)
         .join(Reaction, Post.id == Reaction.post_id)
         .join(ReactorUser, Reaction.user_id == ReactorUser.id)
@@ -673,7 +670,7 @@ def recommend_similar_users_react(
                 ReactorUser.leaning == TargetUser.leaning,
             ),
         )
-        .group_by(Post.id)
+        .group_by(Post.id, Round.day, Round.hour)
         .order_by(desc(Round.day), desc(Round.hour))
         .limit(limit)
     )
@@ -782,7 +779,6 @@ def recommend_collaborative_user_user(
     # Get posts liked by similar users (but not by agent)
     query = (
         session.query(Post.id, func.count(Reaction.id).label("recommendation_score"))
-        .distinct()
         .join(Round, Post.round == Round.id)
         .join(Reaction, Post.id == Reaction.post_id)
         .join(similar_users_subq, Reaction.user_id == similar_users_subq.c.user_id)
@@ -795,7 +791,7 @@ def recommend_collaborative_user_user(
             Reaction.type == "LIKE",
             Post.id.notin_(agent_likes_subq),
         )
-        .group_by(Post.id)
+        .group_by(Post.id, Round.day, Round.hour)
         .order_by(desc("recommendation_score"), desc(Round.day), desc(Round.hour))
         .limit(limit)
     )
@@ -840,7 +836,6 @@ def recommend_collaborative_item_item(
 
     query = (
         session.query(Post.id, func.count(Reaction2.user_id).label("co_occurrence_score"))
-        .distinct()
         .join(Round, Post.round == Round.id)
         .join(Reaction2, Post.id == Reaction2.post_id)
         .join(
@@ -860,7 +855,7 @@ def recommend_collaborative_item_item(
             Reaction.type == "LIKE",
             Post.id.notin_(agent_likes_subq),
         )
-        .group_by(Post.id)
+        .group_by(Post.id, Round.day, Round.hour)
         .order_by(desc("co_occurrence_score"), desc(Round.day), desc(Round.hour))
         .limit(limit)
     )
@@ -904,7 +899,6 @@ def recommend_content_based_features(
     # Find new posts with matching topics
     query = (
         session.query(Post.id, func.count(PostTopic.topic_id).label("feature_match_score"))
-        .distinct()
         .join(Round, Post.round == Round.id)
         .join(PostTopic, Post.id == PostTopic.post_id)
         .join(liked_topics_subq, PostTopic.topic_id == liked_topics_subq.c.topic_id)
@@ -917,7 +911,7 @@ def recommend_content_based_features(
             Post.user_id != agent_id,
             Reaction.id.is_(None),  # Not already reacted to
         )
-        .group_by(Post.id)
+        .group_by(Post.id, Round.day, Round.hour)
         .order_by(desc("feature_match_score"), desc(Round.day), desc(Round.hour))
         .limit(limit)
     )
@@ -964,7 +958,6 @@ def recommend_content_based_vector(
     # Similarity = sum of weights for matching topics
     query = (
         session.query(Post.id, func.sum(user_topics_subq.c.weight).label("similarity_score"))
-        .distinct()
         .join(Round, Post.round == Round.id)
         .join(PostTopic, Post.id == PostTopic.post_id)
         .join(user_topics_subq, PostTopic.topic_id == user_topics_subq.c.topic_id)
@@ -977,7 +970,7 @@ def recommend_content_based_vector(
             Post.user_id != agent_id,
             Reaction.id.is_(None),  # Not already reacted to
         )
-        .group_by(Post.id)
+        .group_by(Post.id, Round.day, Round.hour)
         .order_by(desc("similarity_score"), desc(Round.day), desc(Round.hour))
         .limit(limit)
     )
