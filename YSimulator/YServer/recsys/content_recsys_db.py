@@ -1121,6 +1121,15 @@ def recommend_hybrid_linear_ranker(
         .all()
     )
 
+    # What the features need, read once for all the candidates
+    authors = {row[1] for row in posts_query if row[1] != agent_id}
+    likes_by_author, follows_by_author, topics_by_post = {}, {}, {}
+    if authors:
+        likes_by_author = _likes_by_author_sql(session, agent_id)
+        follows_by_author = _similar_user_follows_sql(session, agent_id, authors)
+        if user_interests:
+            topics_by_post = _topics_by_post_sql(session, [row[0] for row in posts_query])
+
     # Score each candidate in Python
     post_scores = []
     for post_id, author_id, round_id, reaction_count, post_day, post_hour in posts_query:
@@ -1136,18 +1145,18 @@ def recommend_hybrid_linear_ranker(
         is_followed_author = 1.0 if author_id in followed_users else 0.0
 
         # Feature 3: User-author affinity (engagement count, log scale)
-        user_author_affinity = _calculate_user_author_affinity_sql(session, agent_id, author_id)
+        user_author_affinity = math.log(1 + likes_by_author.get(author_id, 0))
 
         # Feature 4: Recent user-author affinity (simplified)
         recent_user_author_affinity = user_author_affinity * RECENT_AFFINITY_DISCOUNT
 
         # Feature 5: Content topic similarity
-        content_topic_similarity = _calculate_content_topic_similarity_sql(
-            session, post_id, user_interests
+        content_topic_similarity = _topic_similarity(
+            user_interests, topics_by_post.get(post_id, set())
         )
 
-        # Feature 6: Similar user author score
-        similar_user_author = _calculate_similar_user_author_score_sql(session, agent_id, author_id)
+        # Feature 6: Similar user author score (log scale)
+        similar_user_author = math.log(1 + follows_by_author.get(author_id, 0))
 
         # Calculate composite score with weights
         composite_score = (
@@ -1183,81 +1192,51 @@ def recommend_hybrid_linear_ranker(
 # ==========================================
 
 
-def _calculate_user_author_affinity_sql(session, agent_id: str, author_id: str) -> float:
-    """
-    Calculate user-author affinity based on engagement count (log scale).
-    affinity = log(1 + interactions_user_author)
-    """
-    import math
-
-    # Count likes on author's posts
-    likes_count = (
-        session.query(Reaction)
-        .join(Post, Reaction.post_id == Post.id)
-        .filter(Reaction.user_id == agent_id, Post.user_id == author_id, Reaction.type == "LIKE")
-        .count()
+def _likes_by_author_sql(session, agent_id: str) -> dict:
+    """How many likes ``agent_id`` gave to the posts of each author."""
+    rows = (
+        session.query(Post.user_id, func.count(Reaction.id))
+        .join(Reaction, Reaction.post_id == Post.id)
+        .filter(Reaction.user_id == agent_id, Reaction.type == "LIKE")
+        .group_by(Post.user_id)
+        .all()
     )
-
-    # Count comments on author's posts (if Reply table exists)
-    try:
-        from YSimulator.YServer.classes.models import Reply
-
-        comments_count = (
-            session.query(Reply)
-            .join(Post, Reply.post_id == Post.id)
-            .filter(Reply.user_id == agent_id, Post.user_id == author_id)
-            .count()
-        )
-    except ImportError:
-        comments_count = 0
-
-    interactions = _safe_numeric(likes_count) + _safe_numeric(comments_count)
-    return math.log(1 + interactions)
+    return {author: _safe_numeric(count) for author, count in rows}
 
 
-def _calculate_content_topic_similarity_sql(session, post_id: str, user_interests: set) -> float:
-    """
-    Calculate content topic similarity using Jaccard similarity.
-    """
-    if not user_interests:
-        return 0.0
-
-    # Get post topics
-    post_topics = set(
-        row[0]
-        for row in session.query(PostTopic.topic_id).filter(PostTopic.post_id == post_id).all()
+def _topics_by_post_sql(session, post_ids: list) -> dict:
+    """The topics of each of ``post_ids`` that has any."""
+    topics = {}
+    rows = (
+        session.query(PostTopic.post_id, PostTopic.topic_id)
+        .filter(PostTopic.post_id.in_(post_ids))
+        .all()
     )
+    for post_id, topic_id in rows:
+        topics.setdefault(post_id, set()).add(topic_id)
+    return topics
 
-    if not post_topics:
+
+def _topic_similarity(user_interests: set, post_topics: set) -> float:
+    """Jaccard similarity between the interests of a user and the topics of a post."""
+    if not user_interests or not post_topics:
         return 0.0
-
-    # Jaccard similarity
-    intersection = len(user_interests & post_topics)
-    union = len(user_interests | post_topics)
-
-    if union == 0:
-        return 0.0
-
-    return intersection / union
+    return len(user_interests & post_topics) / len(user_interests | post_topics)
 
 
-def _calculate_similar_user_author_score_sql(session, agent_id: str, author_id: str) -> float:
+def _similar_user_follows_sql(session, agent_id: str, authors: set) -> dict:
     """
-    Calculate how many similar users follow this author (log scale).
+    How many similar users follow each of ``authors``.
     Similar users = users with overlapping liked posts.
     """
-    import math
-
-    # Get agent's liked posts
     agent_likes = set(
         row[0]
         for row in session.query(Reaction.post_id)
         .filter(Reaction.user_id == agent_id, Reaction.type == "LIKE")
         .all()
     )
-
     if not agent_likes:
-        return 0.0
+        return {}
 
     # Find similar users (users who liked similar posts) - limit for performance
     similar_users_query = (
@@ -1270,19 +1249,17 @@ def _calculate_similar_user_author_score_sql(session, agent_id: str, author_id: 
         .limit(SIMILAR_USERS_SAMPLE_LIMIT)
     )
     similar_users = set(row[0] for row in similar_users_query.all())
-
     if not similar_users:
-        return 0.0
+        return {}
 
-    # Count how many similar users follow this author
-    count = (
-        session.query(Follow)
+    rows = (
+        session.query(Follow.user_id, func.count(Follow.id))
         .filter(
             Follow.follower_id.in_(similar_users),
-            Follow.user_id == author_id,
+            Follow.user_id.in_(authors),
             Follow.action == "follow",
         )
-        .count()
+        .group_by(Follow.user_id)
+        .all()
     )
-
-    return math.log(1 + count)
+    return {author: _safe_numeric(count) for author, count in rows}

@@ -439,16 +439,7 @@ class TestHybridSQLBackend:
             "YSimulator.YServer.recsys.content_recsys_db.recommend_collaborative_user_user"
         ) as mock_collab, patch(
             "YSimulator.YServer.recsys.content_recsys_db.recommend_random"
-        ) as mock_random, patch(
-            "YSimulator.YServer.recsys.content_recsys_db._calculate_user_author_affinity_sql",
-            return_value=0.0,
-        ), patch(
-            "YSimulator.YServer.recsys.content_recsys_db._calculate_content_topic_similarity_sql",
-            return_value=0.0,
-        ), patch(
-            "YSimulator.YServer.recsys.content_recsys_db._calculate_similar_user_author_score_sql",
-            return_value=0.0,
-        ):
+        ) as mock_random:
             mock_followers.return_value = (["post1", "post2"], False)
             mock_popularity.return_value = ["post2", "post3"]
             mock_collab.return_value = (["post3"], False)

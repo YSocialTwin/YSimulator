@@ -27,6 +27,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Fixed-order recommenders: `fixed:<name>` (defined by the experiment's scenario in Scenario Design) is a supported content recommender; the feed shows only the posts listed in `fixed_recsys_order`, in that order. Reader: `y_web/sdk/fixed_recsys.py` of the core. Test: `YSimulator/tests/test_fixed_recsys_modes.py`.
 
 ### Changed
+- SQL `hybrid_linear_ranker`: the data for its features is read once per call instead of once per candidate (from over 1,000 queries to about 13 per call, roughly 20 times faster on a synthetic database). Same scores; on PostgreSQL the sample of similar users is now drawn once per call.
 - Long runs: the reaction count of a post and the last active day of an agent are written with one statement.
 - Long runs: after a post or a comment the interests of the agent are recomputed when they are next read, all changed agents with one query, instead of once per topic of each action. Same topics and counts.
 - Long runs: the client finds agent profiles by id through an index instead of scanning the population for every action.

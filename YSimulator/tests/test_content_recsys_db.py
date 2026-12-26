@@ -959,9 +959,9 @@ class TestRecommendHybridLinearRanker(unittest.TestCase):
     @patch("YSimulator.YServer.recsys.content_recsys_db.recommend_rchrono_followers")
     @patch("YSimulator.YServer.recsys.content_recsys_db.recommend_rchrono_popularity")
     @patch("YSimulator.YServer.recsys.content_recsys_db.recommend_collaborative_user_user")
-    @patch("YSimulator.YServer.recsys.content_recsys_db._calculate_user_author_affinity_sql")
-    @patch("YSimulator.YServer.recsys.content_recsys_db._calculate_content_topic_similarity_sql")
-    @patch("YSimulator.YServer.recsys.content_recsys_db._calculate_similar_user_author_score_sql")
+    @patch("YSimulator.YServer.recsys.content_recsys_db._likes_by_author_sql")
+    @patch("YSimulator.YServer.recsys.content_recsys_db._topics_by_post_sql")
+    @patch("YSimulator.YServer.recsys.content_recsys_db._similar_user_follows_sql")
     def test_hybrid_basic(
         self,
         mock_similar_author,
@@ -978,9 +978,9 @@ class TestRecommendHybridLinearRanker(unittest.TestCase):
         mock_followers.return_value = (["post1", "post2"], False)
         mock_popularity.return_value = ["post2", "post3"]
         mock_collab.return_value = (["post3", "post4"], False)
-        mock_author_affinity.return_value = 0.2
-        mock_topic_similarity.return_value = 0.1
-        mock_similar_author.return_value = 0.05
+        mock_author_affinity.return_value = {"user1": 1}
+        mock_topic_similarity.return_value = {}
+        mock_similar_author.return_value = {}
 
         # Mock session for feature extraction
         mock_session = Mock(spec=Session)
@@ -1044,9 +1044,9 @@ class TestRecommendHybridLinearRanker(unittest.TestCase):
     @patch("YSimulator.YServer.recsys.content_recsys_db.recommend_rchrono_followers")
     @patch("YSimulator.YServer.recsys.content_recsys_db.recommend_rchrono_popularity")
     @patch("YSimulator.YServer.recsys.content_recsys_db.recommend_collaborative_user_user")
-    @patch("YSimulator.YServer.recsys.content_recsys_db._calculate_user_author_affinity_sql")
-    @patch("YSimulator.YServer.recsys.content_recsys_db._calculate_content_topic_similarity_sql")
-    @patch("YSimulator.YServer.recsys.content_recsys_db._calculate_similar_user_author_score_sql")
+    @patch("YSimulator.YServer.recsys.content_recsys_db._likes_by_author_sql")
+    @patch("YSimulator.YServer.recsys.content_recsys_db._topics_by_post_sql")
+    @patch("YSimulator.YServer.recsys.content_recsys_db._similar_user_follows_sql")
     def test_hybrid_feature_extraction(
         self,
         mock_similar_author,
@@ -1056,16 +1056,16 @@ class TestRecommendHybridLinearRanker(unittest.TestCase):
         mock_popularity,
         mock_followers,
     ):
-        """Test that feature extraction helper functions are called."""
+        """Test that the data the features need is read."""
         from YSimulator.YServer.recsys.content_recsys_db import recommend_hybrid_linear_ranker
 
         # Mock candidate generation
         mock_followers.return_value = (["post1"], False)
         mock_popularity.return_value = ["post1"]
         mock_collab.return_value = (["post1"], False)
-        mock_author_affinity.return_value = 0.2
-        mock_topic_similarity.return_value = 0.1
-        mock_similar_author.return_value = 0.05
+        mock_author_affinity.return_value = {"user1": 1}
+        mock_topic_similarity.return_value = {}
+        mock_similar_author.return_value = {}
 
         mock_session = Mock(spec=Session)
         mock_query = Mock()
@@ -1093,103 +1093,45 @@ class TestRecommendHybridLinearRanker(unittest.TestCase):
         assert mock_session.query.call_count > 1
         assert isinstance(result, list)
 
-    def test_helper_user_author_affinity(self):
-        """Test user-author affinity calculation helper."""
-        import math
-
-        from YSimulator.YServer.recsys.content_recsys_db import _calculate_user_author_affinity_sql
+    def test_helper_likes_by_author(self):
+        """Test the likes of an agent counted by author."""
+        from YSimulator.YServer.recsys.content_recsys_db import _likes_by_author_sql
 
         mock_session = Mock(spec=Session)
         mock_query = Mock()
         mock_session.query.return_value = mock_query
+        for method in ("join", "filter", "group_by"):
+            getattr(mock_query, method).return_value = mock_query
+        mock_query.all.return_value = [("author1", 5)]
 
-        # Mock chainable methods
-        mock_query.join.return_value = mock_query
-        mock_query.select_from.return_value = mock_query
-        mock_query.filter.return_value = mock_query
-        mock_query.count.return_value = 5  # 5 likes
+        assert _likes_by_author_sql(mock_session, "agent1") == {"author1": 5}
 
-        affinity = _calculate_user_author_affinity_sql(mock_session, "agent1", "author1")
+    def test_helper_topic_similarity(self):
+        """Test the Jaccard similarity of interests and post topics."""
+        from YSimulator.YServer.recsys.content_recsys_db import _topic_similarity
 
-        # Should return log(1 + interactions)
-        expected = math.log(1 + 5)
-        assert abs(affinity - expected) < 0.01
+        interests = {"topic1", "topic2", "topic3"}
 
-    def test_helper_content_topic_similarity(self):
-        """Test content topic similarity calculation helper."""
-        from YSimulator.YServer.recsys.content_recsys_db import (
-            _calculate_content_topic_similarity_sql,
-        )
+        assert abs(_topic_similarity(interests, {"topic1", "topic2"}) - 2 / 3) < 0.01
+        assert _topic_similarity(interests, {"topic4", "topic5"}) == 0.0
+        assert _topic_similarity(set(), {"topic1"}) == 0.0
 
-        mock_session = Mock(spec=Session)
-        mock_query = Mock()
-        mock_session.query.return_value = mock_query
-
-        # Mock post topics query
-        mock_query.filter.return_value = mock_query
-        mock_query.all.return_value = [("topic1",), ("topic2",)]
-
-        user_interests = {"topic1", "topic2", "topic3"}
-
-        similarity = _calculate_content_topic_similarity_sql(mock_session, "post1", user_interests)
-
-        # Jaccard similarity: |intersection| / |union|
-        # intersection: {topic1, topic2} = 2
-        # union: {topic1, topic2, topic3} = 3
-        # similarity = 2/3 = 0.667
-        assert abs(similarity - 0.667) < 0.01
-
-    def test_helper_content_topic_similarity_no_overlap(self):
-        """Test content topic similarity with no overlap."""
-        from YSimulator.YServer.recsys.content_recsys_db import (
-            _calculate_content_topic_similarity_sql,
-        )
+    def test_helper_similar_user_follows(self):
+        """Test the follows of similar users counted by author."""
+        from YSimulator.YServer.recsys.content_recsys_db import _similar_user_follows_sql
 
         mock_session = Mock(spec=Session)
         mock_query = Mock()
         mock_session.query.return_value = mock_query
+        for method in ("filter", "group_by", "having", "limit"):
+            getattr(mock_query, method).return_value = mock_query
+        mock_query.all.side_effect = [
+            [("post1",), ("post2",)],  # the agent's likes
+            [("user1", 1), ("user2", 1)],  # similar users
+            [("author1", 2)],  # their follows
+        ]
 
-        # Mock post topics with no overlap
-        mock_query.filter.return_value = mock_query
-        mock_query.all.return_value = [("topic4",), ("topic5",)]
-
-        user_interests = {"topic1", "topic2", "topic3"}
-
-        similarity = _calculate_content_topic_similarity_sql(mock_session, "post1", user_interests)
-
-        # No overlap: intersection = 0, union = 5
-        assert similarity == 0.0
-
-    def test_helper_similar_user_author_score(self):
-        """Test similar user author score calculation helper."""
-        import math
-
-        from YSimulator.YServer.recsys.content_recsys_db import (
-            _calculate_similar_user_author_score_sql,
-        )
-
-        mock_session = Mock(spec=Session)
-        mock_query = Mock()
-        mock_session.query.return_value = mock_query
-
-        # Mock agent's likes
-        mock_query.filter.return_value = mock_query
-        mock_query.all.return_value = [("post1",), ("post2",)]
-
-        # Mock similar users query
-        mock_query.group_by.return_value = mock_query
-        mock_query.having.return_value = mock_query
-        mock_query.limit.return_value = mock_query
-        mock_query.all.return_value = [("user1",), ("user2",)]
-
-        # Mock count of similar users following the author
-        mock_query.count.return_value = 2
-
-        score = _calculate_similar_user_author_score_sql(mock_session, "agent1", "author1")
-
-        # Should return log(1 + count)
-        expected = math.log(1 + 2)
-        assert abs(score - expected) < 0.01
+        assert _similar_user_follows_sql(mock_session, "agent1", {"author1"}) == {"author1": 2}
 
 
 if __name__ == "__main__":
