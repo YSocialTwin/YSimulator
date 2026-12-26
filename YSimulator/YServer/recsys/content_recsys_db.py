@@ -38,6 +38,9 @@ def _safe_numeric(value) -> int:
 RECENT_AFFINITY_DISCOUNT = 0.5  # Weight for recent interactions (50% of total affinity)
 SIMILAR_USERS_SAMPLE_LIMIT = 100  # Max users to consider for similarity calculation (performance)
 
+# A like is stored as "LIKE" by the agents and as "like" by human and federated accounts
+LIKE_TYPES = ("LIKE", "like")
+
 
 def _from_rounds(session, *columns, then=()):
     """
@@ -668,7 +671,7 @@ def recommend_similar_users_react(
             ),
             Post.user_id != agent_id,
             ReactorUser.id != agent_id,
-            Reaction.type == "LIKE",
+            Reaction.type.in_(LIKE_TYPES),
             or_(
                 age_band_sql(ReactorUser.age) == age_band_sql(TargetUser.age),
                 ReactorUser.gender == TargetUser.gender,
@@ -766,7 +769,7 @@ def recommend_collaborative_user_user(
     # Get posts liked by the agent
     agent_likes_subq = (
         session.query(Reaction.post_id)
-        .filter(Reaction.user_id == agent_id, Reaction.type == "LIKE")
+        .filter(Reaction.user_id == agent_id, Reaction.type.in_(LIKE_TYPES))
         .subquery()
     )
 
@@ -777,7 +780,7 @@ def recommend_collaborative_user_user(
         .filter(
             Reaction.post_id.in_(agent_likes_subq),
             Reaction.user_id != agent_id,
-            Reaction.type == "LIKE",
+            Reaction.type.in_(LIKE_TYPES),
         )
         .group_by(Reaction.user_id)
         .order_by(desc("common_likes_count"))
@@ -797,7 +800,7 @@ def recommend_collaborative_user_user(
                 and_(Round.day == visibility_day, Round.hour >= visibility_hour),
             ),
             Post.user_id != agent_id,
-            Reaction.type == "LIKE",
+            Reaction.type.in_(LIKE_TYPES),
             Post.id.notin_(agent_likes_subq),
         )
         .group_by(Post.id, Round.day, Round.hour)
@@ -835,7 +838,7 @@ def recommend_collaborative_item_item(
     # Get posts liked by the agent
     agent_likes_subq = (
         session.query(Reaction.post_id)
-        .filter(Reaction.user_id == agent_id, Reaction.type == "LIKE")
+        .filter(Reaction.user_id == agent_id, Reaction.type.in_(LIKE_TYPES))
         .subquery()
     )
 
@@ -860,8 +863,8 @@ def recommend_collaborative_item_item(
                 and_(Round.day == visibility_day, Round.hour >= visibility_hour),
             ),
             Post.user_id != agent_id,
-            Reaction2.type == "LIKE",
-            Reaction.type == "LIKE",
+            Reaction2.type.in_(LIKE_TYPES),
+            Reaction.type.in_(LIKE_TYPES),
             Post.id.notin_(agent_likes_subq),
         )
         .group_by(Post.id, Round.day, Round.hour)
@@ -900,7 +903,7 @@ def recommend_content_based_features(
     liked_topics_subq = (
         session.query(PostTopic.topic_id, func.count(PostTopic.topic_id).label("topic_freq"))
         .join(Reaction, PostTopic.post_id == Reaction.post_id)
-        .filter(Reaction.user_id == agent_id, Reaction.type == "LIKE")
+        .filter(Reaction.user_id == agent_id, Reaction.type.in_(LIKE_TYPES))
         .group_by(PostTopic.topic_id)
         .subquery()
     )
@@ -958,7 +961,7 @@ def recommend_content_based_vector(
     user_topics_subq = (
         session.query(PostTopic.topic_id, func.count(PostTopic.topic_id).label("weight"))
         .join(Reaction, PostTopic.post_id == Reaction.post_id)
-        .filter(Reaction.user_id == agent_id, Reaction.type == "LIKE")
+        .filter(Reaction.user_id == agent_id, Reaction.type.in_(LIKE_TYPES))
         .group_by(PostTopic.topic_id)
         .subquery()
     )
@@ -1197,7 +1200,7 @@ def _likes_by_author_sql(session, agent_id: str) -> dict:
     rows = (
         session.query(Post.user_id, func.count(Reaction.id))
         .join(Reaction, Reaction.post_id == Post.id)
-        .filter(Reaction.user_id == agent_id, Reaction.type == "LIKE")
+        .filter(Reaction.user_id == agent_id, Reaction.type.in_(LIKE_TYPES))
         .group_by(Post.user_id)
         .all()
     )
@@ -1232,7 +1235,7 @@ def _similar_user_follows_sql(session, agent_id: str, authors: set) -> dict:
     agent_likes = set(
         row[0]
         for row in session.query(Reaction.post_id)
-        .filter(Reaction.user_id == agent_id, Reaction.type == "LIKE")
+        .filter(Reaction.user_id == agent_id, Reaction.type.in_(LIKE_TYPES))
         .all()
     )
     if not agent_likes:
@@ -1242,7 +1245,7 @@ def _similar_user_follows_sql(session, agent_id: str, authors: set) -> dict:
     similar_users_query = (
         session.query(Reaction.user_id, func.count(Reaction.post_id).label("overlap"))
         .filter(
-            Reaction.post_id.in_(agent_likes), Reaction.user_id != agent_id, Reaction.type == "LIKE"
+            Reaction.post_id.in_(agent_likes), Reaction.user_id != agent_id, Reaction.type.in_(LIKE_TYPES)
         )
         .group_by(Reaction.user_id)
         .having(func.count(Reaction.post_id) > 0)

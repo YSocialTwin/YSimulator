@@ -18,7 +18,7 @@ from YSimulator.YServer.classes.models import (
     UserInterest,
 )
 from YSimulator.YServer.recsys.age_bands import age_band, age_band_sql
-from YSimulator.YServer.recsys.content_recsys_db import followed_ids
+from YSimulator.YServer.recsys.content_recsys_db import LIKE_TYPES, followed_ids
 
 # Constants for hybrid linear ranker
 RECENT_AFFINITY_DISCOUNT = 0.5  # Weight for recent interactions (50% of total affinity)
@@ -103,7 +103,7 @@ def _get_post_reaction_users(
 
     with Session(db_engine) as session:
         query = session.query(Reaction.user_id).filter(
-            Reaction.post_id == post_id, Reaction.type == "LIKE"
+            Reaction.post_id == post_id, Reaction.type.in_(LIKE_TYPES)
         )
         return {row[0] for row in query.all()}
 
@@ -119,7 +119,7 @@ def _get_user_likes(user_id: str, redis_client, redis_key_fn, db_engine=None) ->
 
     with Session(db_engine) as session:
         query = session.query(Reaction.post_id).filter(
-            Reaction.user_id == user_id, Reaction.type == "LIKE"
+            Reaction.user_id == user_id, Reaction.type.in_(LIKE_TYPES)
         )
         return {row[0] for row in query.all()}
 
@@ -597,7 +597,7 @@ def recommend_common_user_interests_redis(
                     UserInterest2.user_id == agent_id,
                     Reaction.user_id != agent_id,
                     Post.user_id != agent_id,
-                    Reaction.type == "LIKE",
+                    Reaction.type.in_(LIKE_TYPES),
                 )
                 .order_by(desc(Round.day), desc(Round.hour))
                 .limit(limit)
@@ -721,7 +721,7 @@ def recommend_similar_users_react_redis(
                 .filter(
                     Post.user_id != agent_id,
                     ReactorUser.id != agent_id,
-                    Reaction.type == "LIKE",
+                    Reaction.type.in_(LIKE_TYPES),
                     or_(
                         age_band_sql(ReactorUser.age) == age_band_sql(TargetUser.age),
                         ReactorUser.gender == TargetUser.gender,
@@ -1676,7 +1676,7 @@ def _calculate_user_author_affinity_redis(
                     .filter(
                         Reaction.user_id == agent_id,
                         Post.user_id == author_id,
-                        Reaction.type == "LIKE",
+                        Reaction.type.in_(LIKE_TYPES),
                     )
                     .count()
                 )
