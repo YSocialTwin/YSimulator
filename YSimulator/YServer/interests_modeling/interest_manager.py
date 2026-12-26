@@ -115,6 +115,11 @@ class InterestManager:
         finally:
             session.close()
 
+    def _topic_names(self) -> Dict[str, str]:
+        """The name of every topic, by id."""
+        with Session(self.db.engine) as session:
+            return dict(session.query(Interest.iid, Interest.interest).all())
+
     def recompute_agent_interests_from_window(self, agent_id: str):
         """
         Recompute agent interests based on the sliding attention window.
@@ -136,13 +141,17 @@ class InterestManager:
             agent_id, self.current_round_id, self.attention_window
         )
 
+        self._set_from_counts(agent_id, interest_counts_by_id, self.get_topic_name_from_id)
+
+    def _set_from_counts(self, agent_id: str, interest_counts_by_id: dict, name_of) -> None:
+        """Replace the interests of the agent in memory with those of the counts."""
         # Convert interest IDs to names
         topics = []
         counts = []
 
         for interest_id, count in interest_counts_by_id.items():
             if count > 0:  # Only include topics with count > 0
-                topic_name = self.get_topic_name_from_id(interest_id)
+                topic_name = name_of(interest_id)
                 if topic_name:
                     topics.append(topic_name)
                     counts.append(count)
@@ -182,8 +191,18 @@ class InterestManager:
             f"Recomputing interests for {len(agent_ids)}agents using attention window of {self.attention_window}rounds"
         )
 
-        for agent_id in agent_ids:
-            self.recompute_agent_interests_from_window(agent_id)
+        counts_by_agent = None
+        count_all = getattr(self.db, "compute_all_interest_counts_in_window", None)
+        if count_all and self.current_round_id:
+            counts_by_agent = count_all(self.current_round_id, self.attention_window)
+
+        if isinstance(counts_by_agent, dict):  # one query for everybody (SQL backend)
+            names = self._topic_names()
+            for agent_id in map(str, agent_ids):
+                self._set_from_counts(agent_id, counts_by_agent.get(agent_id, {}), names.get)
+        else:
+            for agent_id in agent_ids:
+                self.recompute_agent_interests_from_window(agent_id)
 
         # Log summary
         agents_with_interests = len(self.agent_interests)

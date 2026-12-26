@@ -27,6 +27,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Fixed-order recommenders: `fixed:<name>` (defined by the experiment's scenario in Scenario Design) is a supported content recommender; the feed shows only the posts listed in `fixed_recsys_order`, in that order. Reader: `y_web/sdk/fixed_recsys.py` of the core. Test: `YSimulator/tests/test_fixed_recsys_modes.py`.
 
 ### Changed
+- Long runs: the daily recomputation of the interests reads the rows of the attention window once for all agents (SQL), instead of the whole history of each agent and one query per topic name. Same interests and counts.
 - Long runs: the random SQL feed (and the fallback of the other feeds) reads the visible rounds first.
 - Long runs: the SQL feeds on common interests read the visible rounds first and group the rows of `user_interest` by topic instead of multiplying posts and reactions by the whole history. Same posts in the same order.
 - Long runs: the reverse-chronological SQL feeds (plain, popularity, followers, comments) read the visible rounds first, and comments are indexed by their parent (`idx_post_comment_to`, also added to existing databases). Their time no longer grows with the simulated days; the posts returned are the same.

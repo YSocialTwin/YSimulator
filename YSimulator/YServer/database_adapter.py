@@ -421,6 +421,20 @@ class DatabaseServiceAdapter:
 
         return interest_counts
 
+    def compute_all_interest_counts_in_window(
+        self, current_round_id: str, attention_window: int
+    ) -> Optional[Dict[str, Dict[str, int]]]:
+        """
+        ``compute_interest_counts_in_window`` for every user with one query.
+
+        Returns:
+            Map of user_id to {interest_id: count}, or None if the backend can only answer
+            one user at a time
+        """
+        repo = self.interest_service.interest_repo
+        count_all = getattr(repo, "get_interest_counts_in_window_by_user", None)
+        return count_all(current_round_id, attention_window) if count_all else None
+
     # ========================================================================
     # MENTION OPERATIONS - MentionService (COMPLETE)
     # ========================================================================

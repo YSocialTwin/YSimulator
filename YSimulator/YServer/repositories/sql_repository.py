@@ -1921,6 +1921,51 @@ class SQLInterestRepository(InterestRepository):
             )
             return []
 
+    def get_interest_counts_in_window_by_user(
+        self, current_round_id: str, attention_window: int
+    ) -> Optional[Dict[str, Dict[str, int]]]:
+        """
+        ``get_user_interests_in_window_old`` for every user at once, counted by interest.
+
+        Reads only the rows of the rounds in the window, not the whole history of each user.
+
+        Returns:
+            Map of user_id to {interest_id: rows}, or None if the query failed
+        """
+        try:
+            with Session(self.engine) as session:
+                current_round = session.query(Round).filter(Round.id == current_round_id).first()
+                if not current_round:
+                    return {}
+
+                round_number = (current_round.day - 1) * 24 + current_round.hour
+                cutoff = max(0, round_number - attention_window)
+                cutoff_day, cutoff_hour = cutoff // 24 + 1, cutoff % 24
+
+                rows = (
+                    session.query(UserInterest.user_id, UserInterest.interest_id, func.count())
+                    .select_from(
+                        ordered_join(Round, (UserInterest, UserInterest.round_id == Round.id))
+                    )
+                    .filter(
+                        (Round.day > cutoff_day)
+                        | ((Round.day == cutoff_day) & (Round.hour >= cutoff_hour))
+                    )
+                    .group_by(UserInterest.user_id, UserInterest.interest_id)
+                    .all()
+                )
+        except Exception as e:
+            self.logger.error(
+                f"Error counting the interests in window: {e}",
+                extra={"extra_data": {"error": str(e)}},
+            )
+            return None
+
+        counts: Dict[str, Dict[str, int]] = {}
+        for user_id, interest_id, rows_in_window in rows:
+            counts.setdefault(user_id, {})[interest_id] = rows_in_window
+        return counts
+
 
 class SQLRecommendationRepository(RecommendationRepository):
     """SQLAlchemy implementation of RecommendationRepository."""
