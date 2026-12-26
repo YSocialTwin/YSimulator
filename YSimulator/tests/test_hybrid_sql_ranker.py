@@ -17,14 +17,12 @@ MODULE = "YSimulator.YServer.recsys.content_recsys_db"
 def expected_scores(world, agent):
     """The score of every post of the others, computed in plain Python from the data."""
     now = max(d * 24 + h for d, h in world.rounds.values())
-    followed = {o for _, o, f, action, _ in world.follows if f == agent and action == "follow"}
+    followed = world.followed(agent)
     interests = {t for _, u, t, _ in world.interests if u == agent}
     liked = [p for _, p, u, _ in world.reactions if u == agent]
     likes = Counter(world.posts[p]["user"] for p in liked)
     similar = {u for _, p, u, _ in world.reactions if p in liked and u != agent}
-    follows = Counter(
-        o for _, o, f, action, _ in world.follows if f in similar and action == "follow"
-    )
+    follows = Counter(o for user in similar for o in world.followed(user))
     scores = {}
     for post, data in world.posts.items():
         author = data["user"]

@@ -9,16 +9,9 @@ from typing import Any, Dict, List, Optional, Set
 
 from sqlalchemy.orm import Session, aliased
 
-from YSimulator.YServer.classes.models import (
-    Follow,
-    PostTopic,
-    Reaction,
-    Round,
-    User_mgmt,
-    UserInterest,
-)
+from YSimulator.YServer.classes.models import PostTopic, Reaction, Round, User_mgmt, UserInterest
 from YSimulator.YServer.recsys.age_bands import age_band, age_band_sql
-from YSimulator.YServer.recsys.content_recsys_db import LIKE_TYPES, followed_ids
+from YSimulator.YServer.recsys.content_recsys_db import LIKE_TYPES, followed_by_any, followed_ids
 
 # Constants for hybrid linear ranker
 RECENT_AFFINITY_DISCOUNT = 0.5  # Weight for recent interactions (50% of total affinity)
@@ -134,10 +127,7 @@ def _get_user_follows(user_id: str, redis_client, redis_key_fn, db_engine=None) 
         return set()
 
     with Session(db_engine) as session:
-        query = session.query(Follow.user_id).filter(
-            Follow.follower_id == user_id, Follow.action == "follow"
-        )
-        return {row[0] for row in query.all()}
+        return followed_ids(session, user_id)
 
 
 def _same_age_band(profile: Dict[str, Any], band) -> bool:
@@ -1584,17 +1574,7 @@ def _get_friends_of_friends_candidates_redis(
     if not fof_users:
         with Session(db_engine) as session:
             # Get follows of follows
-            fof_query = (
-                session.query(Follow.user_id)
-                .filter(
-                    Follow.follower_id.in_(followed_users),
-                    Follow.user_id != agent_id,
-                    Follow.user_id.notin_(followed_users),
-                    Follow.action == "follow",
-                )
-                .distinct()
-            )
-            fof_users = set(row[0] for row in fof_query.all())
+            fof_users = followed_by_any(session, followed_users) - followed_users - {agent_id}
 
     if not fof_users:
         result = recommend_random_redis(
@@ -1633,10 +1613,7 @@ def _get_followed_users_redis(agent_id: str, redis_client, redis_key_fn, db_engi
     # Fallback to SQL
     try:
         with Session(db_engine) as session:
-            query = session.query(Follow.user_id).filter(
-                Follow.follower_id == agent_id, Follow.action == "follow"
-            )
-            return set(row[0] for row in query.all())
+            return followed_ids(session, agent_id)
     except Exception:
         return set()
 

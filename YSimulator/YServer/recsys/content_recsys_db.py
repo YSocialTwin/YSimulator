@@ -85,35 +85,43 @@ def recommend_random(
     return [row[0] for row in query.all()]
 
 
-def _latest_follows(agent_id: str):
+def _latest_follows(*criteria):
     """
-    Each account ``agent_id`` ever followed, its follow and unfollow rows ranked newest first.
+    The follow and unfollow rows matching ``criteria``, ranked newest first for each pair of
+    follower and followed account.
 
     Every follow and unfollow is a row of its own. The initial network has no round: it is the oldest.
     """
     newest = functions.func.row_number().over(
-        partition_by=Follow.user_id,
+        partition_by=(Follow.follower_id, Follow.user_id),
         order_by=(Round.day.desc().nulls_last(), Round.hour.desc().nulls_last()),
     )
     return (
         select(Follow.user_id, Follow.action, newest.label("newest"))
         .outerjoin(Round, Follow.round == Round.id)
-        .where(Follow.follower_id == agent_id)
+        .where(*criteria)
         .subquery()
     )
 
 
 def currently_followed(agent_id: str):
     """The accounts that ``agent_id`` follows now, as a subquery for ``in_``."""
-    rows = _latest_follows(agent_id)
+    rows = _latest_follows(Follow.follower_id == agent_id)
     return select(rows.c.user_id).where(rows.c.newest == 1, rows.c.action == "follow")
 
 
 def followed_ids(session, agent_id: str) -> set:
     """The accounts that ``agent_id`` follows now."""
-    rows = _latest_follows(agent_id)
+    rows = _latest_follows(Follow.follower_id == agent_id)
     query = session.query(rows.c.user_id).filter(rows.c.newest == 1, rows.c.action == "follow")
     return {row[0] for row in query.all()}
+
+
+def followed_by_any(session, follower_ids) -> set:
+    """The accounts that at least one of ``follower_ids`` follows now."""
+    rows = _latest_follows(Follow.follower_id.in_(follower_ids))
+    query = session.query(rows.c.user_id).filter(rows.c.newest == 1, rows.c.action == "follow")
+    return {row[0] for row in query.distinct().all()}
 
 
 def _agent_interests(agent_id: str):
@@ -1101,12 +1109,7 @@ def recommend_hybrid_linear_ranker(
     tau = 10.0  # Decay parameter for recency
 
     # Get followed users
-    followed_users = set(
-        row[0]
-        for row in session.query(Follow.user_id)
-        .filter(Follow.follower_id == agent_id, Follow.action == "follow")
-        .all()
-    )
+    followed_users = followed_ids(session, agent_id)
 
     # Get user's topic interests
     user_interests = set(
@@ -1245,7 +1248,9 @@ def _similar_user_follows_sql(session, agent_id: str, authors: set) -> dict:
     similar_users_query = (
         session.query(Reaction.user_id, func.count(Reaction.post_id).label("overlap"))
         .filter(
-            Reaction.post_id.in_(agent_likes), Reaction.user_id != agent_id, Reaction.type.in_(LIKE_TYPES)
+            Reaction.post_id.in_(agent_likes),
+            Reaction.user_id != agent_id,
+            Reaction.type.in_(LIKE_TYPES),
         )
         .group_by(Reaction.user_id)
         .having(func.count(Reaction.post_id) > 0)
@@ -1255,14 +1260,11 @@ def _similar_user_follows_sql(session, agent_id: str, authors: set) -> dict:
     if not similar_users:
         return {}
 
+    latest = _latest_follows(Follow.follower_id.in_(similar_users), Follow.user_id.in_(authors))
     rows = (
-        session.query(Follow.user_id, func.count(Follow.id))
-        .filter(
-            Follow.follower_id.in_(similar_users),
-            Follow.user_id.in_(authors),
-            Follow.action == "follow",
-        )
-        .group_by(Follow.user_id)
+        session.query(latest.c.user_id, func.count())
+        .filter(latest.c.newest == 1, latest.c.action == "follow")
+        .group_by(latest.c.user_id)
         .all()
     )
     return {author: _safe_numeric(count) for author, count in rows}

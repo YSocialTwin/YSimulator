@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- SQL `hybrid_linear_ranker` and the SQL fallbacks of the Redis hybrid ranker no longer count follows that were later undone.
 - Feeds count the likes of human and federated accounts, stored as `like`, together with the agents' `LIKE`.
 - The "similar users" feeds compared a field that does not exist (`age_group`): on SQL they returned nothing, on Redis every account was similar to every other. They now compare age bands computed from `age` (below 18, 18-24, 25-34, 35-44, 45-54, 55-64, 65+).
 - On PostgreSQL the SQL feeds by followers, comments and interests failed (`SELECT DISTINCT` / `GROUP BY` errors) and returned nothing. Test: `YSimulator/tests/test_recsys_postgresql.py` (needs `YSIM_TEST_POSTGRES_URL`).
