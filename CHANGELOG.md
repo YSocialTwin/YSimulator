@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `agents.reading_from_follower_ratio` is read by the client and applied to the recommenders that reserve part of a page for followed authors; until now every run used 0.6. The reserved share follows the current state of the graph: an unfollowed account no longer counts as followed. Runs with a value other than 0.6 need to be repeated. Test: `YSimulator/tests/test_followers_ratio.py`.
 
 ### Added
+- The client log reports the wall-clock duration of every simulated day (`Day N completed in …s`).
 - `logs/recsys_usage.csv`: one row per simulated day and content recommender (answers, posts recommended, percentage of the day), rewritten at every slot and never rotated, so the history of a long run is complete. Test: `YSimulator/tests/test_recsys_usage.py`.
 - `recsys_usage.csv` counts the recommended posts written by followed accounts (`followed_posts`, `followed_share`), for every content recommender. An answer of `ReverseChronoFollowers` or `ReverseChronoFollowersPopularity` with no followed post is counted under the global ordering that filled it (suffix `-ReverseChrono`, `-ReverseChronoPopularity`). What agents are recommended does not change.
 - Fixed-order recommenders: `fixed:<name>` (defined by the experiment's scenario in Scenario Design) is a supported content recommender; the feed shows only the posts listed in `fixed_recsys_order`, in that order. Reader: `y_web/sdk/fixed_recsys.py` of the core. Test: `YSimulator/tests/test_fixed_recsys_modes.py`.

@@ -214,6 +214,7 @@ class Simulator:
         # Track active agents per day for daily follow evaluation
         current_day = start_day
         active_agents_today = set()  # Set of agent IDs active during current day
+        day_started, day_slots = time.time(), 0
 
         try:
             while True:
@@ -303,6 +304,7 @@ class Simulator:
                     self.memory_after_submit_fn(actions, instruction.day, instruction.slot)
 
                 slot_count += 1
+                day_slots += 1
 
                 self.logger.info(
                     "Slot completed",
@@ -321,6 +323,10 @@ class Simulator:
                     f"[{self.client_id}] Day {instruction.day} Slot {instruction.slot} -> "
                     f"Submitted {len(actions)} actions."
                 )
+
+                if is_last_slot:
+                    self._log_day_duration(instruction.day, day_started, day_slots)
+                    day_started, day_slots = time.time(), 0
 
         finally:
             if completed_successfully:
@@ -481,6 +487,21 @@ class Simulator:
             f"Returning {len(actions)} total actions, {len(active_agents)} active agents"
         )
         return actions, {agent.id for agent in active_agents}
+
+    def _log_day_duration(self, day: int, started: float, slots: int) -> None:
+        """
+        Log the wall-clock time of a simulated day, to see whether long runs slow down.
+
+        Args:
+            day: The day that has ended
+            started: ``time.time()`` when its first slot started
+            slots: Slots this client ran in the day (fewer after a restart)
+        """
+        seconds = round(time.time() - started, 3)
+        self.logger.info(
+            f"Day {day} completed in {seconds}s ({slots} slots)",
+            extra={"extra_data": {"day": day, "duration_seconds": seconds, "slots": slots}},
+        )
 
     def _handle_end_of_day(
         self, current_day: int, instruction_day: int, active_agents_today: set, is_last_slot: bool
