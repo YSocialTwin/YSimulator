@@ -9,6 +9,7 @@ import random
 
 import ray
 
+from YSimulator.YClient import server_reads
 from YSimulator.YClient.action_generators.base_generator import (
     ActionGeneratorResult,
     BaseActionGenerator,
@@ -131,8 +132,8 @@ class ReadGenerator(BaseActionGenerator):
 
         if agent_type == "llm":
             # LLM: Get post content and decide reaction
-            post_data = ray.get(
-                self.context.server.get_post.remote(target_post, client_id=self.context.client_id)
+            post_data = server_reads.get_post(
+                self.context.server, target_post, client_id=self.context.client_id
             )
             if post_data:
                 post_content = post_data.get("tweet") or post_data.get("text") or ""
@@ -178,8 +179,8 @@ class ReadGenerator(BaseActionGenerator):
                 )
         else:
             # Rule-based: Consider opinion when choosing reaction
-            post_data = ray.get(
-                self.context.server.get_post.remote(target_post, client_id=self.context.client_id)
+            post_data = server_reads.get_post(
+                self.context.server, target_post, client_id=self.context.client_id
             )
             if post_data:
                 # Get opinions for the topics in this post

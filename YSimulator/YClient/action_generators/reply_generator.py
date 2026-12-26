@@ -10,6 +10,7 @@ import traceback
 
 import ray
 
+from YSimulator.YClient import server_reads
 from YSimulator.YClient.action_generators.base_generator import (
     ActionGeneratorResult,
     BaseActionGenerator,
@@ -66,10 +67,14 @@ class ReplyGenerator(BaseActionGenerator):
             self.context.logger.debug(
                 f"[REPLY] Checking unreplied mentions for agent {agent.username} (ID: {agent.id})"
             )
-            unreplied_mentions = ray.get(
-                self.context.server.get_unreplied_mentions.remote(
-                    agent.id, client_id=self.context.client_id
+            unreplied_mentions = (
+                ray.get(
+                    self.context.server.get_unreplied_mentions.remote(
+                        agent.id, client_id=self.context.client_id
+                    )
                 )
+                if server_reads.may_have_mentions(self.context.server, agent.id)
+                else []
             )
 
             if not unreplied_mentions:
@@ -92,8 +97,8 @@ class ReplyGenerator(BaseActionGenerator):
             )
 
             # Get the post content to reply to
-            post_data = ray.get(
-                self.context.server.get_post.remote(post_id, client_id=self.context.client_id)
+            post_data = server_reads.get_post(
+                self.context.server, post_id, client_id=self.context.client_id
             )
             if not post_data:
                 self.context.logger.warning(

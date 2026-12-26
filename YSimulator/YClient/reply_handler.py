@@ -11,6 +11,7 @@ from typing import Optional
 
 import ray
 
+from YSimulator.YClient import server_reads
 from YSimulator.YClient.actions import (
     generate_llm_reply_to_mention_async,
     generate_rule_based_reply_to_mention,
@@ -66,8 +67,10 @@ def handle_reply_to_mention(
         logger.debug(
             f"[REPLY] Checking unreplied mentions for agent {agent.username} (ID: {agent.id})"
         )
-        unreplied_mentions = ray.get(
-            server.get_unreplied_mentions.remote(agent.id, client_id=client_id)
+        unreplied_mentions = (
+            ray.get(server.get_unreplied_mentions.remote(agent.id, client_id=client_id))
+            if server_reads.may_have_mentions(server, agent.id)
+            else []
         )
 
         if not unreplied_mentions:
@@ -88,7 +91,7 @@ def handle_reply_to_mention(
         )
 
         # Get the post content to reply to
-        post_data = ray.get(server.get_post.remote(post_id, client_id=client_id))
+        post_data = server_reads.get_post(server, post_id, client_id=client_id)
         if not post_data:
             logger.warning(
                 f"[REPLY] Post {post_id} not found for mention {mention_id} - cannot reply"

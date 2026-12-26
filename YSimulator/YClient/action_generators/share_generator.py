@@ -8,6 +8,7 @@ Rule-based agents reshare without commentary.
 
 import ray
 
+from YSimulator.YClient import server_reads
 from YSimulator.YClient.action_generators.base_generator import (
     ActionGeneratorResult,
     BaseActionGenerator,
@@ -45,8 +46,8 @@ class ShareGenerator(BaseActionGenerator):
             return result
 
         # Get post data for opinion updates
-        post_data = ray.get(
-            self.context.server.get_post.remote(target_post, client_id=self.context.client_id)
+        post_data = server_reads.get_post(
+            self.context.server, target_post, client_id=self.context.client_id
         )
 
         if not post_data:

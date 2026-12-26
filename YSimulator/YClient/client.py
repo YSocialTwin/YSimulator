@@ -19,6 +19,8 @@ from typing import Optional
 
 import ray
 
+from YSimulator.YClient import server_reads
+
 # Phase 5: Removed ActionExecutorMixin - dead code replaced by action generators in Phase 1
 from YSimulator.YClient.action_generators import ActionContext, ActionGeneratorFactory
 from YSimulator.YClient.classes.ray_models import ActionDTO, AgentProfile
@@ -771,7 +773,7 @@ class SimulationClient:
         if not post_id:
             return None
         try:
-            post_data = ray.get(self.server.get_post.remote(str(post_id), client_id=self.client_id))
+            post_data = server_reads.get_post(self.server, str(post_id), client_id=self.client_id)
         except Exception:
             return None
         if not isinstance(post_data, dict):

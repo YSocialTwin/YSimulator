@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import ray
 
 from YSimulator import protocol_tokens
+from YSimulator.YClient import server_reads
 from YSimulator.YClient.classes.ray_models import ActionDTO
 from YSimulator.YClient.llm_utils import (
     BatchHandler,
@@ -895,7 +896,7 @@ class BatchProcessor:
                 )
 
                 # Calculate opinion updates
-                post_data = ray.get(self.server.get_post.remote(target, client_id=self.client_id))
+                post_data = server_reads.get_post(self.server, target, client_id=self.client_id)
                 updated_opinions = None
                 if post_data:
                     updated_opinions = calculate_opinion_updates_fn(a_id, target, post_data)
@@ -933,9 +934,7 @@ class BatchProcessor:
                 # Special handling for SHARE - generate share commentary
                 if res_act.upper() == "SHARE":
                     # Get post data for context and opinion updates
-                    post_data = ray.get(
-                        self.server.get_post.remote(target, client_id=self.client_id)
-                    )
+                    post_data = server_reads.get_post(self.server, target, client_id=self.client_id)
 
                     # Generate LLM commentary for the share (synchronous call since we're in gather phase)
                     post_content = post_data.get("tweet", "") if post_data else ""
@@ -1001,9 +1000,7 @@ class BatchProcessor:
                     # Regular reaction (LIKE, LOVE, LAUGH, ANGRY, SAD)
                     action = ActionDTO(a_id, cid, res_act, target_post_id=target)
                     # Track for secondary follow (read/reaction action)
-                    post_data = ray.get(
-                        self.server.get_post.remote(target, client_id=self.client_id)
-                    )
+                    post_data = server_reads.get_post(self.server, target, client_id=self.client_id)
                     if post_data:
                         secondary_follow_candidates.append(
                             (a_id, cid, post_data.get("user_id"), post_data.get("tweet", ""), True)
@@ -1225,7 +1222,7 @@ class BatchProcessor:
                 annotations["emotions"] = None
 
             # Defer opinion updates for batch processing (store post data for later)
-            post_data = ray.get(self.server.get_post.remote(target_post, client_id=self.client_id))
+            post_data = server_reads.get_post(self.server, target_post, client_id=self.client_id)
             updated_opinions = None
             if post_data:
                 # Check if we should defer opinion evaluation for batching
@@ -1393,7 +1390,7 @@ class BatchProcessor:
             )
 
             # Defer opinion updates for batch processing
-            post_data = ray.get(self.server.get_post.remote(target_post, client_id=self.client_id))
+            post_data = server_reads.get_post(self.server, target_post, client_id=self.client_id)
             updated_opinions = None
             if post_data:
                 # Store parameters for batch evaluation
@@ -1579,8 +1576,8 @@ class BatchProcessor:
                     annotations["emotions"] = None
 
                 # Defer opinion updates for batch processing
-                post_data = ray.get(
-                    self.server.get_post.remote(target_post, client_id=self.client_id)
+                post_data = server_reads.get_post(
+                    self.server, target_post, client_id=self.client_id
                 )
                 updated_opinions = None
                 if post_data:
@@ -1630,8 +1627,8 @@ class BatchProcessor:
                 )
 
                 # Defer opinion updates for batch processing
-                post_data = ray.get(
-                    self.server.get_post.remote(target_post, client_id=self.client_id)
+                post_data = server_reads.get_post(
+                    self.server, target_post, client_id=self.client_id
                 )
                 updated_opinions = None
                 if post_data:
@@ -2132,17 +2129,15 @@ class BatchProcessor:
                 if not parent_author_id:
                     continue
 
-                topic_ids = ray.get(
-                    self.server.get_post_topics.remote(target_post, client_id=self.client_id)
+                topic_ids = server_reads.get_post_topics(
+                    self.server, target_post, client_id=self.client_id
                 )
                 if not topic_ids:
                     continue
 
                 for topic_id in topic_ids:
-                    topic_name = ray.get(
-                        self.server.get_topic_name_from_id.remote(
-                            topic_id, client_id=self.client_id
-                        )
+                    topic_name = server_reads.get_topic_name_from_id(
+                        self.server, topic_id, client_id=self.client_id
                     )
                     if not topic_name:
                         continue

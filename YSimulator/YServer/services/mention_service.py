@@ -75,6 +75,8 @@ class MentionService:
         try:
             if hasattr(self.post_repo, "get_users_with_unreplied_mentions"):
                 users = self.post_repo.get_users_with_unreplied_mentions(user_ids)
+                if users is None:  # the query failed: unknown is not "nobody"
+                    return None
                 return [str(user_id) for user_id in users if user_id]
 
             matched_users = []
@@ -85,7 +87,7 @@ class MentionService:
             return matched_users
         except Exception as e:
             self.logger.error(f"Error getting users with unreplied mentions: {e}")
-            return []
+            return None
 
     def mark_mention_replied(self, post_id: str, mentioned_user_id: str) -> bool:
         """

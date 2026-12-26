@@ -1199,8 +1199,8 @@ class SQLPostRepository(PostRepository):
             )
             return []
 
-    def get_users_with_unreplied_mentions(self, user_ids: List[str]) -> List[str]:
-        """Return user IDs that have at least one unreplied mention."""
+    def get_users_with_unreplied_mentions(self, user_ids: List[str]) -> Optional[List[str]]:
+        """Return user IDs that have at least one unreplied mention, None if the query failed."""
         try:
             from YSimulator.YServer.classes.models import Mention
 
@@ -1209,16 +1209,20 @@ class SQLPostRepository(PostRepository):
 
             session = Session(self.engine)
             try:
-                rows = (
-                    session.query(Mention.user_id)
-                    .filter(
-                        Mention.user_id.in_(list(user_ids)),
-                        Mention.answered == 0,
+                user_ids = list(user_ids)
+                found = []
+                for start in range(0, len(user_ids), 10_000):  # a query has a limit of values
+                    rows = (
+                        session.query(Mention.user_id)
+                        .filter(
+                            Mention.user_id.in_(user_ids[start : start + 10_000]),
+                            Mention.answered == 0,
+                        )
+                        .distinct()
+                        .all()
                     )
-                    .distinct()
-                    .all()
-                )
-                return [str(row[0]) for row in rows if row and row[0] is not None]
+                    found += [str(row[0]) for row in rows if row and row[0] is not None]
+                return list(dict.fromkeys(found))
             finally:
                 session.close()
         except Exception as e:
@@ -1226,7 +1230,7 @@ class SQLPostRepository(PostRepository):
                 f"Error getting users with unreplied mentions: {e}",
                 extra={"extra_data": {"error": str(e)}},
             )
-            return []
+            return None
 
     def get_mention_by_id(self, mention_id: str) -> Optional[Dict[str, Any]]:
         """Get mention by ID."""

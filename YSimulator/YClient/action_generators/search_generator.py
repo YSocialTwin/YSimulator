@@ -9,6 +9,7 @@ import random
 
 import ray
 
+from YSimulator.YClient import server_reads
 from YSimulator.YClient.action_generators.base_generator import (
     ActionGeneratorResult,
     BaseActionGenerator,
@@ -63,7 +64,7 @@ class SearchGenerator(BaseActionGenerator):
 
         # Get topic_id from topic name
         try:
-            topic_id = ray.get(self.context.server.get_topic_id_by_name.remote(selected_topic))
+            topic_id = server_reads.get_topic_id_by_name(self.context.server, selected_topic)
             if not topic_id:
                 result.metadata["reason"] = "topic_not_found"
                 return result
@@ -98,8 +99,8 @@ class SearchGenerator(BaseActionGenerator):
 
         # Get the post content
         try:
-            post_data = ray.get(
-                self.context.server.get_post.remote(target_post, client_id=self.context.client_id)
+            post_data = server_reads.get_post(
+                self.context.server, target_post, client_id=self.context.client_id
             )
             if not post_data:
                 result.metadata["reason"] = "post_not_found"

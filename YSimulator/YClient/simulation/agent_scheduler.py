@@ -18,6 +18,7 @@ from typing import Dict, List, Set, Tuple
 import ray
 
 from YSimulator.YClient import federation as _federation
+from YSimulator.YClient import server_reads
 from YSimulator.YClient.classes.ray_models import AgentProfile
 
 
@@ -152,6 +153,7 @@ class AgentScheduler:
         self, active_regular_agents: List[AgentProfile], churned_agent_ids: Set[str]
     ) -> List[AgentProfile]:
         """Ensure users with pending mentions are active for this round."""
+        server_reads.set_pending_mentions(self.server)  # unknown until the server answers
         try:
             candidate_agents = [
                 agent
@@ -162,9 +164,10 @@ class AgentScheduler:
             if not candidate_ids:
                 return active_regular_agents
 
-            pending_ids = set(
-                ray.get(self.server.get_users_with_unreplied_mentions.remote(candidate_ids)) or []
-            )
+            pending = ray.get(self.server.get_users_with_unreplied_mentions.remote(candidate_ids))
+            pending_ids = set(pending or [])
+            if isinstance(pending, list):
+                server_reads.set_pending_mentions(self.server, candidate_ids, pending_ids)
             if not pending_ids:
                 return active_regular_agents
 

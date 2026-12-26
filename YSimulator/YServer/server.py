@@ -1446,7 +1446,7 @@ class OrchestratorServer:
         """Return the subset of user_ids that have at least one unreplied mention."""
         result = self.mention_service.get_users_with_unreplied_mentions(user_ids or [])
         self.logger.debug(
-            f"[REPLY_SERVER] get_users_with_unreplied_mentions for {len(user_ids or [])} users: found {len(result)} matches"
+            f"[REPLY_SERVER] get_users_with_unreplied_mentions for {len(user_ids or [])} users: found {len(result or [])} matches"
         )
         return result
 

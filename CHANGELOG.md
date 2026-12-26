@@ -27,6 +27,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Fixed-order recommenders: `fixed:<name>` (defined by the experiment's scenario in Scenario Design) is a supported content recommender; the feed shows only the posts listed in `fixed_recsys_order`, in that order. Reader: `y_web/sdk/fixed_recsys.py` of the core. Test: `YSimulator/tests/test_fixed_recsys_modes.py`.
 
 ### Changed
+- Long runs: the client keeps topic names, post texts and post topics instead of asking the server again, and asks for unreplied mentions only the agents that have some.
 - Long runs: random follow suggestions read only the ids of the candidates instead of loading every user.
 - Long runs: the daily recomputation of the interests reads the rows of the attention window once for all agents (SQL), instead of the whole history of each agent and one query per topic name. Same interests and counts.
 - Long runs: the random SQL feed (and the fallback of the other feeds) reads the visible rounds first.

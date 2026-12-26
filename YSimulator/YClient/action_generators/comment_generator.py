@@ -8,6 +8,7 @@ import random
 
 import ray
 
+from YSimulator.YClient import server_reads
 from YSimulator.YClient.action_generators.base_generator import (
     ActionGeneratorResult,
     BaseActionGenerator,
@@ -118,8 +119,8 @@ class CommentGenerator(BaseActionGenerator):
 
         if agent_type == "llm":
             # LLM: Get the post content and ask for a comment
-            post_data = ray.get(
-                self.context.server.get_post.remote(target_post, client_id=self.context.client_id)
+            post_data = server_reads.get_post(
+                self.context.server, target_post, client_id=self.context.client_id
             )
             if post_data:
                 # Handle None value explicitly - .get() returns None if key exists with None value
@@ -220,8 +221,8 @@ class CommentGenerator(BaseActionGenerator):
             self._annotate_action(action)
 
             # Calculate opinion updates for rule-based comment
-            post_data = ray.get(
-                self.context.server.get_post.remote(target_post, client_id=self.context.client_id)
+            post_data = server_reads.get_post(
+                self.context.server, target_post, client_id=self.context.client_id
             )
             if post_data:
                 updated_opinions = self._calculate_opinion_updates(agent.id, target_post, post_data)

@@ -11,6 +11,7 @@ from their RSS feeds. This is the most complex action type as it involves:
 
 import ray
 
+from YSimulator.YClient import server_reads
 from YSimulator.YClient.action_generators.base_generator import (
     ActionGeneratorResult,
     BaseActionGenerator,
@@ -285,7 +286,7 @@ class ShareLinkGenerator(BaseActionGenerator):
                     agent.id, article_content, topic_name
                 )
                 # Get topic ID
-                topic_id = ray.get(self.context.server.get_topic_id_by_name.remote(topic_name))
+                topic_id = server_reads.get_topic_id_by_name(self.context.server, topic_name)
                 if topic_id:
                     # Store opinion in database
                     ray.get(
@@ -311,7 +312,7 @@ class ShareLinkGenerator(BaseActionGenerator):
         for topic_id in topic_ids:
             try:
                 # Get topic name from ID
-                topic_name = ray.get(self.context.server.get_topic_name_from_id.remote(topic_id))
+                topic_name = server_reads.get_topic_name_from_id(self.context.server, topic_id)
                 if not topic_name:
                     continue
 

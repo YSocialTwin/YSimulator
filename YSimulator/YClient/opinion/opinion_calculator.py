@@ -10,6 +10,7 @@ from typing import Any, Callable, Dict, Optional
 
 import ray
 
+from YSimulator.YClient import server_reads
 from YSimulator.YClient.opinion_dynamics.confidence_bound import bounded_confidence
 from YSimulator.YClient.opinion_dynamics.llm_evaluation import llm_evaluation
 from YSimulator.YClient.opinion_dynamics.utils import get_opinion_group
@@ -100,8 +101,8 @@ class OpinionCalculator:
                 return None
 
             # Get the post topics from server
-            topic_ids = ray.get(
-                self.server.get_post_topics.remote(parent_post_id, client_id=self.client_id)
+            topic_ids = server_reads.get_post_topics(
+                self.server, parent_post_id, client_id=self.client_id
             )
             if not topic_ids:
                 return None
@@ -113,8 +114,8 @@ class OpinionCalculator:
             updated_opinions = {}
             for topic_id in topic_ids:
                 # Get topic name
-                topic_name = ray.get(
-                    self.server.get_topic_name_from_id.remote(topic_id, client_id=self.client_id)
+                topic_name = server_reads.get_topic_name_from_id(
+                    self.server, topic_id, client_id=self.client_id
                 )
                 if not topic_name:
                     continue

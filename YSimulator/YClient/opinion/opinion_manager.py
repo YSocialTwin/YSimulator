@@ -9,6 +9,8 @@ from typing import Any, Dict, Optional
 
 import ray
 
+from YSimulator.YClient import server_reads
+
 
 class OpinionManager:
     """
@@ -145,9 +147,7 @@ class OpinionManager:
                 return {"topics": [], "opinions": {}, "opinion_values": {}}
 
             # Get post topics
-            topic_ids = ray.get(
-                self.server.get_post_topics.remote(post_id, client_id=self.client_id)
-            )
+            topic_ids = server_reads.get_post_topics(self.server, post_id, client_id=self.client_id)
             if not topic_ids:
                 return {"topics": [], "opinions": {}, "opinion_values": {}}
 
@@ -158,8 +158,8 @@ class OpinionManager:
 
             for topic_id in topic_ids:
                 # Get topic name
-                topic_name = ray.get(
-                    self.server.get_topic_name_from_id.remote(topic_id, client_id=self.client_id)
+                topic_name = server_reads.get_topic_name_from_id(
+                    self.server, topic_id, client_id=self.client_id
                 )
                 if not topic_name:
                     continue
