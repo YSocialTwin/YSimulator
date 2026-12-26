@@ -8,7 +8,6 @@ import os
 import re
 import subprocess
 import sys
-import textwrap
 import time
 from pathlib import Path
 
@@ -23,48 +22,48 @@ pytestmark = pytest.mark.skipif(
 )
 
 # an actor class in a module of the experiment, which the keeper cannot import (as the runtimes' LLM services)
-SERVICE = textwrap.dedent("""
-    import ray
+SERVICE = """\
+import ray
 
-    @ray.remote(num_cpus=0)
-    class Service:
-        def __init__(self, tag):
-            self.tag = tag
+@ray.remote(num_cpus=0)
+class Service:
+    def __init__(self, tag):
+        self.tag = tag
 
-        def value(self):
-            return self.tag
-    """)
+    def value(self):
+        return self.tag
+"""
 
-SERVER = textwrap.dedent("""
-    import json, sys
-    from YSimulator import ray_security as rs
+SERVER = """\
+import json, sys
+from YSimulator import ray_security as rs
 
-    rs.configure_ray_security()  # before Ray is imported, as the server scripts do
-    import ray
+rs.configure_ray_security()  # before Ray is imported, as the server scripts do
+import ray
 
-    namespace, tag = sys.argv[1], sys.argv[2]
-    context, joined = rs.init_server_cluster(
-        ray, new_cluster_kwargs={"num_cpus": 2}, namespace=namespace, include_dashboard=False
-    )
+namespace, tag = sys.argv[1], sys.argv[2]
+context, joined = rs.init_server_cluster(
+    ray, new_cluster_kwargs={"num_cpus": 2}, namespace=namespace, include_dashboard=False
+)
 
-    from experiment_service import Service
+from experiment_service import Service
 
-    try:
-        service = ray.get_actor("service", namespace=namespace)
-    except ValueError:
-        service = Service.options(name="service", lifetime="detached").remote(tag)
+try:
+    service = ray.get_actor("service", namespace=namespace)
+except ValueError:
+    service = Service.options(name="service", lifetime="detached").remote(tag)
 
-    def answer(**data):
-        print("ANSWER " + json.dumps(data), flush=True)
+def answer(**data):
+    print("ANSWER " + json.dumps(data), flush=True)
 
-    answer(joined=joined, address=context.address_info["address"], tag=ray.get(service.value.remote()))
-    for line in sys.stdin:
-        command = line.strip()
-        if command == "work":
-            answer(tag=ray.get(Service.remote("work").value.remote(), timeout=30))
-        elif command == "namespaces":
-            answer(namespaces=sorted(e["namespace"] for e in ray.util.list_named_actors(all_namespaces=True)))
-    """)
+answer(joined=joined, address=context.address_info["address"], tag=ray.get(service.value.remote()))
+for line in sys.stdin:
+    command = line.strip()
+    if command == "work":
+        answer(tag=ray.get(Service.remote("work").value.remote(), timeout=30))
+    elif command == "namespaces":
+        answer(namespaces=sorted(e["namespace"] for e in ray.util.list_named_actors(all_namespaces=True)))
+"""
 
 
 class Server:
