@@ -138,6 +138,8 @@ class World:
 
     def keys(self, feed, session, agent, posts):
         """The ordering key of each recommended post, as the feed defines it."""
+        if posts is None:
+            return ["random fallback"]
         out = []
         for post in posts:
             day, hour, rid, count = session.execute(
@@ -185,7 +187,12 @@ def calls(world, module, repo):
         return lambda s, a: getattr(module, f"recommend_{name}")(s, a, *window, 5, 0.6)
 
     def first(call):
-        return lambda s, a: call(s, a)[0]
+        # The random fallback differs at every call: only that it was used can be compared.
+        def run(session, agent):
+            posts, fallback = call(session, agent)
+            return None if fallback else posts
+
+        return run
 
     posts = repo.SQLPostRepository(world.engine)
     return {
