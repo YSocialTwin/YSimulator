@@ -20,6 +20,7 @@ from YSimulator.YServer.classes.models import (
     User_mgmt,
     UserInterest,
 )
+from YSimulator.YServer.recsys.ordered_join import ordered_join
 
 
 def _safe_numeric(value) -> int:
@@ -101,6 +102,15 @@ def followed_ids(session, agent_id: str) -> set:
     return {row[0] for row in query.all()}
 
 
+def _from_rounds(session, *columns):
+    """
+    A query over the posts and their rounds, read from the rounds.
+
+    The visible rounds are few, the posts grow with every simulated day (see ``ordered_join``).
+    """
+    return session.query(*columns).select_from(ordered_join(Round, (Post, Post.round == Round.id)))
+
+
 def recommend_rchrono(
     session, agent_id: str, visibility_day: int, visibility_hour: int, limit: int
 ) -> List[str]:
@@ -118,8 +128,7 @@ def recommend_rchrono(
         List of post UUIDs
     """
     query = (
-        session.query(Post.id)
-        .join(Round, Post.round == Round.id)
+        _from_rounds(session, Post.id)
         .filter(
             or_(
                 Round.day > visibility_day,
@@ -155,8 +164,7 @@ def recommend_rchrono_popularity(
     """
     # Primary query: Get posts ordered by popularity (including 0)
     query = (
-        session.query(Post.id)
-        .join(Round, Post.round == Round.id)
+        _from_rounds(session, Post.id)
         .filter(
             or_(
                 Round.day > visibility_day,
@@ -178,8 +186,7 @@ def recommend_rchrono_popularity(
     if len(post_ids) < limit:
         remaining = limit - len(post_ids)
         fallback_query = (
-            session.query(Post.id)
-            .join(Round, Post.round == Round.id)
+            _from_rounds(session, Post.id)
             .filter(
                 or_(
                     Round.day > visibility_day,
@@ -225,9 +232,8 @@ def recommend_rchrono_followers(
 
     # Get posts from followed users
     query_followers = (
-        session.query(Post.id)
+        _from_rounds(session, Post.id)
         .distinct()
-        .join(Round, Post.round == Round.id)
         .filter(
             Post.user_id.in_(currently_followed(agent_id)),
             or_(
@@ -247,8 +253,7 @@ def recommend_rchrono_followers(
         remaining = limit - len(post_ids)
         if post_ids:
             query_additional = (
-                session.query(Post.id)
-                .join(Round, Post.round == Round.id)
+                _from_rounds(session, Post.id)
                 .filter(
                     or_(
                         Round.day > visibility_day,
@@ -263,8 +268,7 @@ def recommend_rchrono_followers(
         else:
             # No existing posts, skip the NOT IN clause
             query_additional = (
-                session.query(Post.id)
-                .join(Round, Post.round == Round.id)
+                _from_rounds(session, Post.id)
                 .filter(
                     or_(
                         Round.day > visibility_day,
@@ -312,9 +316,8 @@ def recommend_rchrono_followers_popularity(
 
     # Query 1: Get posts from followers (ordered by popularity)
     query_followers = (
-        session.query(Post.id)
+        _from_rounds(session, Post.id)
         .distinct()
-        .join(Round, Post.round == Round.id)
         .filter(
             Post.user_id.in_(currently_followed(agent_id)),
             or_(
@@ -339,8 +342,7 @@ def recommend_rchrono_followers_popularity(
 
         if post_ids:
             query_additional = (
-                session.query(Post.id)
-                .join(Round, Post.round == Round.id)
+                _from_rounds(session, Post.id)
                 .filter(
                     or_(
                         Round.day > visibility_day,
@@ -358,8 +360,7 @@ def recommend_rchrono_followers_popularity(
             )
         else:
             query_additional = (
-                session.query(Post.id)
-                .join(Round, Post.round == Round.id)
+                _from_rounds(session, Post.id)
                 .filter(
                     or_(
                         Round.day > visibility_day,
@@ -381,8 +382,7 @@ def recommend_rchrono_followers_popularity(
     if len(post_ids) < limit:
         remaining = limit - len(post_ids)
         fallback_query = (
-            session.query(Post.id)
-            .join(Round, Post.round == Round.id)
+            _from_rounds(session, Post.id)
             .filter(
                 or_(
                     Round.day > visibility_day,
@@ -422,8 +422,7 @@ def recommend_rchrono_comments(
     CommentPost = aliased(Post)
 
     query = (
-        session.query(Post.id)
-        .join(Round, Post.round == Round.id)
+        _from_rounds(session, Post.id)
         .outerjoin(CommentPost, Post.id == CommentPost.comment_to)
         .filter(
             or_(

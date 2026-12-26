@@ -25,6 +25,7 @@ class TestRecommendRandom(unittest.TestCase):
 
         # Configure chainable query methods
         mock_query.join.return_value = mock_query
+        mock_query.select_from.return_value = mock_query
         mock_query.filter.return_value = mock_query
         mock_query.order_by.return_value = mock_query
         mock_query.limit.return_value = mock_query
@@ -50,6 +51,8 @@ class TestRecommendRandom(unittest.TestCase):
         mock_session.query.return_value = mock_query
 
         mock_query.join.return_value = mock_query
+
+        mock_query.select_from.return_value = mock_query
         mock_query.filter.return_value = mock_query
         mock_query.order_by.return_value = mock_query
         mock_query.limit.return_value = mock_query
@@ -68,6 +71,8 @@ class TestRecommendRandom(unittest.TestCase):
         mock_session.query.return_value = mock_query
 
         mock_query.join.return_value = mock_query
+
+        mock_query.select_from.return_value = mock_query
         mock_query.filter.return_value = mock_query
         mock_query.order_by.return_value = mock_query
         mock_query.limit.return_value = mock_query
@@ -95,6 +100,8 @@ class TestRecommendRchrono(unittest.TestCase):
             mock_session.query.return_value = mock_query
 
             mock_query.join.return_value = mock_query
+
+            mock_query.select_from.return_value = mock_query
             mock_query.filter.return_value = mock_query
             mock_query.order_by.return_value = mock_query
             mock_query.limit.return_value = mock_query
@@ -117,6 +124,8 @@ class TestRecommendRchrono(unittest.TestCase):
             mock_session.query.return_value = mock_query
 
             mock_query.join.return_value = mock_query
+
+            mock_query.select_from.return_value = mock_query
             mock_query.filter.return_value = mock_query
             mock_query.order_by.return_value = mock_query
             mock_query.limit.return_value = mock_query
@@ -149,6 +158,7 @@ class TestRecommendRchronoPopularity(unittest.TestCase):
 
             # Main query chain
             mock_query.join.return_value = mock_query
+            mock_query.select_from.return_value = mock_query
             mock_query.outerjoin.return_value = mock_query
             mock_query.filter.return_value = mock_query
             mock_query.order_by.return_value = mock_query
@@ -159,7 +169,7 @@ class TestRecommendRchronoPopularity(unittest.TestCase):
 
             assert result == ["post1", "post2"]
             # Function now uses Post.reaction_count directly, not a subquery with outerjoin
-            assert mock_query.join.called  # For Round table
+            assert mock_query.select_from.called  # For Round table
 
     def test_rchrono_popularity_with_subquery(self):
         """Test that reaction count subquery is created."""
@@ -182,6 +192,7 @@ class TestRecommendRchronoPopularity(unittest.TestCase):
                 mock_query.group_by.return_value = mock_query
                 mock_query.subquery.return_value = mock_subquery
                 mock_query.join.return_value = mock_query
+                mock_query.select_from.return_value = mock_query
                 mock_query.outerjoin.return_value = mock_query
                 mock_query.filter.return_value = mock_query
                 mock_query.order_by.return_value = mock_query
@@ -193,7 +204,7 @@ class TestRecommendRchronoPopularity(unittest.TestCase):
                 assert result == ["post1"]
                 # Function no longer creates a reaction count subquery
                 # It uses Post.reaction_count directly
-                assert mock_query.join.called
+                assert mock_query.select_from.called
 
 
 class TestRecommendRchronoFollowers(unittest.TestCase):
@@ -212,6 +223,7 @@ class TestRecommendRchronoFollowers(unittest.TestCase):
             mock_query1 = Mock()
             mock_query1.distinct.return_value = mock_query1
             mock_query1.join.return_value = mock_query1
+            mock_query1.select_from.return_value = mock_query1
             mock_query1.filter.return_value = mock_query1
             mock_query1.order_by.return_value = mock_query1
             mock_query1.limit.return_value = mock_query1
@@ -220,6 +232,7 @@ class TestRecommendRchronoFollowers(unittest.TestCase):
             # Second query for additional posts (since 3 < 5, will get 2 more)
             mock_query2 = Mock()
             mock_query2.join.return_value = mock_query2
+            mock_query2.select_from.return_value = mock_query2
             mock_query2.filter.return_value = mock_query2
             mock_query2.order_by.return_value = mock_query2
             mock_query2.limit.return_value = mock_query2
@@ -249,6 +262,7 @@ class TestRecommendRchronoFollowers(unittest.TestCase):
 
             mock_query.distinct.return_value = mock_query
             mock_query.join.return_value = mock_query
+            mock_query.select_from.return_value = mock_query
             mock_query.filter.return_value = mock_query
             mock_query.order_by.return_value = mock_query
             mock_query.limit.return_value = mock_query
@@ -274,6 +288,7 @@ class TestRecommendRchronoFollowers(unittest.TestCase):
             mock_query1 = Mock()
             mock_query1.distinct.return_value = mock_query1
             mock_query1.join.return_value = mock_query1
+            mock_query1.select_from.return_value = mock_query1
             mock_query1.filter.return_value = mock_query1
             mock_query1.order_by.return_value = mock_query1
             mock_query1.limit.return_value = mock_query1
@@ -282,6 +297,7 @@ class TestRecommendRchronoFollowers(unittest.TestCase):
             # Second query returns additional posts
             mock_query2 = Mock()
             mock_query2.join.return_value = mock_query2
+            mock_query2.select_from.return_value = mock_query2
             mock_query2.filter.return_value = mock_query2
             mock_query2.order_by.return_value = mock_query2
             mock_query2.limit.return_value = mock_query2
@@ -311,6 +327,7 @@ class TestRecommendRchronoFollowers(unittest.TestCase):
 
             mock_query.distinct.return_value = mock_query
             mock_query.join.return_value = mock_query
+            mock_query.select_from.return_value = mock_query
             mock_query.filter.return_value = mock_query
             mock_query.order_by.return_value = mock_query
             mock_query.limit.return_value = mock_query
@@ -348,6 +365,7 @@ class TestRecommendRchronoFollowersPopularity(unittest.TestCase):
             mock_query_followers = Mock()
             mock_query_followers.distinct.return_value = mock_query_followers
             mock_query_followers.join.return_value = mock_query_followers
+            mock_query_followers.select_from.return_value = mock_query_followers
             mock_query_followers.filter.return_value = mock_query_followers
             mock_query_followers.order_by.return_value = mock_query_followers
             mock_query_followers.limit.return_value = mock_query_followers
@@ -356,6 +374,7 @@ class TestRecommendRchronoFollowersPopularity(unittest.TestCase):
             # Additional posts query
             mock_query_additional = Mock()
             mock_query_additional.join.return_value = mock_query_additional
+            mock_query_additional.select_from.return_value = mock_query_additional
             mock_query_additional.filter.return_value = mock_query_additional
             mock_query_additional.order_by.return_value = mock_query_additional
             mock_query_additional.limit.return_value = mock_query_additional
@@ -375,7 +394,7 @@ class TestRecommendRchronoFollowersPopularity(unittest.TestCase):
             assert "post4" in result
             assert "post5" in result
             # Function now uses Post.reaction_count directly, not subqueries
-            assert mock_query_followers.join.called
+            assert mock_query_followers.select_from.called
 
     def test_rchrono_followers_popularity_fills_additional(self):
         """Test filling with additional posts when needed."""
@@ -392,6 +411,7 @@ class TestRecommendRchronoFollowersPopularity(unittest.TestCase):
             mock_query_followers = Mock()
             mock_query_followers.distinct.return_value = mock_query_followers
             mock_query_followers.join.return_value = mock_query_followers
+            mock_query_followers.select_from.return_value = mock_query_followers
             mock_query_followers.filter.return_value = mock_query_followers
             mock_query_followers.order_by.return_value = mock_query_followers
             mock_query_followers.limit.return_value = mock_query_followers
@@ -400,6 +420,7 @@ class TestRecommendRchronoFollowersPopularity(unittest.TestCase):
             # Additional posts query (fills with 4 more)
             mock_query_additional = Mock()
             mock_query_additional.join.return_value = mock_query_additional
+            mock_query_additional.select_from.return_value = mock_query_additional
             mock_query_additional.filter.return_value = mock_query_additional
             mock_query_additional.order_by.return_value = mock_query_additional
             mock_query_additional.limit.return_value = mock_query_additional
@@ -424,8 +445,8 @@ class TestRecommendRchronoFollowersPopularity(unittest.TestCase):
             assert "post4" in result
             assert "post5" in result
             # Function now uses Post.reaction_count directly, not subqueries
-            assert mock_query_followers.join.called
-            assert mock_query_additional.join.called
+            assert mock_query_followers.select_from.called
+            assert mock_query_additional.select_from.called
 
 
 class TestRecommendRchronoComments(unittest.TestCase):
@@ -447,6 +468,8 @@ class TestRecommendRchronoComments(unittest.TestCase):
                     mock_session.query.return_value = mock_query
 
                     mock_query.join.return_value = mock_query
+
+                    mock_query.select_from.return_value = mock_query
                     mock_query.outerjoin.return_value = mock_query
                     mock_query.filter.return_value = mock_query
                     mock_query.group_by.return_value = mock_query
@@ -476,6 +499,8 @@ class TestRecommendRchronoComments(unittest.TestCase):
                     mock_session.query.return_value = mock_query
 
                     mock_query.join.return_value = mock_query
+
+                    mock_query.select_from.return_value = mock_query
                     mock_query.outerjoin.return_value = mock_query
                     mock_query.filter.return_value = mock_query
                     mock_query.group_by.return_value = mock_query
@@ -508,6 +533,7 @@ class TestRecommendCommonInterests(unittest.TestCase):
                 mock_query1 = Mock()
                 mock_query1.distinct.return_value = mock_query1
                 mock_query1.join.return_value = mock_query1
+                mock_query1.select_from.return_value = mock_query1
                 mock_query1.filter.return_value = mock_query1
                 mock_query1.group_by.return_value = mock_query1
                 mock_query1.order_by.return_value = mock_query1
@@ -518,6 +544,7 @@ class TestRecommendCommonInterests(unittest.TestCase):
                 mock_query2 = Mock()
                 mock_query2.distinct.return_value = mock_query2
                 mock_query2.join.return_value = mock_query2
+                mock_query2.select_from.return_value = mock_query2
                 mock_query2.filter.return_value = mock_query2
                 mock_query2.group_by.return_value = mock_query2
                 mock_query2.order_by.return_value = mock_query2
@@ -555,6 +582,7 @@ class TestRecommendCommonInterests(unittest.TestCase):
                 mock_query1 = Mock()
                 mock_query1.distinct.return_value = mock_query1
                 mock_query1.join.return_value = mock_query1
+                mock_query1.select_from.return_value = mock_query1
                 mock_query1.filter.return_value = mock_query1
                 mock_query1.group_by.return_value = mock_query1
                 mock_query1.order_by.return_value = mock_query1
@@ -565,6 +593,7 @@ class TestRecommendCommonInterests(unittest.TestCase):
                 mock_query2 = Mock()
                 mock_query2.distinct.return_value = mock_query2
                 mock_query2.join.return_value = mock_query2
+                mock_query2.select_from.return_value = mock_query2
                 mock_query2.filter.return_value = mock_query2
                 mock_query2.group_by.return_value = mock_query2
                 mock_query2.order_by.return_value = mock_query2
@@ -607,6 +636,7 @@ class TestRecommendCommonUserInterests(unittest.TestCase):
                     mock_query1 = Mock()
                     mock_query1.distinct.return_value = mock_query1
                     mock_query1.join.return_value = mock_query1
+                    mock_query1.select_from.return_value = mock_query1
                     mock_query1.filter.return_value = mock_query1
                     mock_query1.group_by.return_value = mock_query1
                     mock_query1.order_by.return_value = mock_query1
@@ -617,6 +647,7 @@ class TestRecommendCommonUserInterests(unittest.TestCase):
                     mock_query2 = Mock()
                     mock_query2.distinct.return_value = mock_query2
                     mock_query2.join.return_value = mock_query2
+                    mock_query2.select_from.return_value = mock_query2
                     mock_query2.filter.return_value = mock_query2
                     mock_query2.group_by.return_value = mock_query2
                     mock_query2.order_by.return_value = mock_query2
@@ -658,6 +689,7 @@ class TestRecommendCommonUserInterests(unittest.TestCase):
                     mock_query1 = Mock()
                     mock_query1.distinct.return_value = mock_query1
                     mock_query1.join.return_value = mock_query1
+                    mock_query1.select_from.return_value = mock_query1
                     mock_query1.filter.return_value = mock_query1
                     mock_query1.group_by.return_value = mock_query1
                     mock_query1.order_by.return_value = mock_query1
@@ -668,6 +700,7 @@ class TestRecommendCommonUserInterests(unittest.TestCase):
                     mock_query2 = Mock()
                     mock_query2.distinct.return_value = mock_query2
                     mock_query2.join.return_value = mock_query2
+                    mock_query2.select_from.return_value = mock_query2
                     mock_query2.filter.return_value = mock_query2
                     mock_query2.group_by.return_value = mock_query2
                     mock_query2.order_by.return_value = mock_query2
@@ -707,6 +740,7 @@ class TestRecommendSimilarUsersReact(unittest.TestCase):
 
                 mock_query.distinct.return_value = mock_query
                 mock_query.join.return_value = mock_query
+                mock_query.select_from.return_value = mock_query
                 mock_query.filter.return_value = mock_query
                 mock_query.group_by.return_value = mock_query
                 mock_query.order_by.return_value = mock_query
@@ -737,6 +771,7 @@ class TestRecommendSimilarUsersReact(unittest.TestCase):
 
                 mock_query.distinct.return_value = mock_query
                 mock_query.join.return_value = mock_query
+                mock_query.select_from.return_value = mock_query
                 mock_query.filter.return_value = mock_query
                 mock_query.group_by.return_value = mock_query
                 mock_query.order_by.return_value = mock_query
@@ -772,6 +807,8 @@ class TestRecommendSimilarUsersPosts(unittest.TestCase):
                 mock_session.query.return_value = mock_query
 
                 mock_query.join.return_value = mock_query
+
+                mock_query.select_from.return_value = mock_query
                 mock_query.filter.return_value = mock_query
                 mock_query.order_by.return_value = mock_query
                 mock_query.limit.return_value = mock_query
@@ -800,6 +837,8 @@ class TestRecommendSimilarUsersPosts(unittest.TestCase):
                 mock_session.query.return_value = mock_query
 
                 mock_query.join.return_value = mock_query
+
+                mock_query.select_from.return_value = mock_query
                 mock_query.filter.return_value = mock_query
                 mock_query.order_by.return_value = mock_query
                 mock_query.limit.return_value = mock_query
@@ -828,6 +867,8 @@ class TestRecommendSimilarUsersPosts(unittest.TestCase):
                 mock_session.query.return_value = mock_query
 
                 mock_query.join.return_value = mock_query
+
+                mock_query.select_from.return_value = mock_query
                 mock_query.filter.return_value = mock_query
                 mock_query.order_by.return_value = mock_query
                 mock_query.limit.return_value = mock_query
@@ -853,6 +894,8 @@ class TestEdgeCases(unittest.TestCase):
         mock_session.query.return_value = mock_query
 
         mock_query.join.return_value = mock_query
+
+        mock_query.select_from.return_value = mock_query
         mock_query.filter.return_value = mock_query
         mock_query.order_by.return_value = mock_query
         mock_query.limit.return_value = mock_query
@@ -875,6 +918,8 @@ class TestEdgeCases(unittest.TestCase):
             mock_session.query.return_value = mock_query
 
             mock_query.join.return_value = mock_query
+
+            mock_query.select_from.return_value = mock_query
             mock_query.filter.return_value = mock_query
             mock_query.order_by.return_value = mock_query
             mock_query.limit.return_value = mock_query
@@ -893,6 +938,8 @@ class TestEdgeCases(unittest.TestCase):
         mock_session.query.return_value = mock_query
 
         mock_query.join.return_value = mock_query
+
+        mock_query.select_from.return_value = mock_query
         mock_query.filter.return_value = mock_query
         mock_query.order_by.return_value = mock_query
         mock_query.limit.return_value = mock_query
@@ -951,6 +998,7 @@ class TestRecommendHybridLinearRanker(unittest.TestCase):
 
         # Mock posts query with metadata
         mock_query.join.return_value = mock_query
+        mock_query.select_from.return_value = mock_query
         mock_posts = [
             ("post1", "user1", "round1", 5, 10, 4),
             ("post2", "user2", "round2", 3, 10, 3),
@@ -1034,6 +1082,7 @@ class TestRecommendHybridLinearRanker(unittest.TestCase):
 
         # Mock post metadata
         mock_query.join.return_value = mock_query
+        mock_query.select_from.return_value = mock_query
         mock_query.all.return_value = [("post1", "user1", "round1", 5, 5, 9)]
 
         result, used_fallback = recommend_hybrid_linear_ranker(mock_session, "agent1", 1, 0, 1)
@@ -1054,6 +1103,7 @@ class TestRecommendHybridLinearRanker(unittest.TestCase):
 
         # Mock chainable methods
         mock_query.join.return_value = mock_query
+        mock_query.select_from.return_value = mock_query
         mock_query.filter.return_value = mock_query
         mock_query.count.return_value = 5  # 5 likes
 

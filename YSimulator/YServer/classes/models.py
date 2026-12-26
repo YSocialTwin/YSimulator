@@ -561,6 +561,8 @@ Index("idx_post_round", Post.round)
 Index("idx_post_thread_id", Post.thread_id)
 Index("idx_post_news_id", Post.news_id)
 Index("idx_post_image_id", Post.image_id)
+# The comments of the posts in a feed are counted by their parent.
+Index("idx_post_comment_to", Post.comment_to)
 
 
 class SysMessage(Base):

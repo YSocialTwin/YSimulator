@@ -3,11 +3,15 @@ The queries of a long run must not read whole tables that grow with the simulate
 databases made by an earlier version must get the indexes.
 """
 
+import re
 from contextlib import contextmanager
 
+import pytest
 from sqlalchemy import event, inspect, text
+from sqlalchemy.orm import Session
 
 from YSimulator.tests.recsys_fixture import World
+from YSimulator.YServer.recsys import content_recsys_db as feeds
 from YSimulator.YServer.repositories import sql_repository
 from YSimulator.YServer.repositories.sql_repository import SQLInterestRepository, SQLPostRepository
 from YSimulator.YServer.schema_migrations import ensure_moderation_schema
@@ -33,14 +37,18 @@ def plans(engine):
             found.append(" | ".join(row[-1] for row in rows))
 
 
-def test_opinion_index_is_added_to_an_existing_database(tmp_path):
+@pytest.mark.parametrize(
+    "table,index",
+    [("agent_opinion", "idx_agent_opinion_agent_topic"), ("post", "idx_post_comment_to")],
+)
+def test_index_is_added_to_an_existing_database(tmp_path, table, index):
     world = World(tmp_path / "old.db")
     with world.engine.begin() as conn:
-        conn.execute(text("DROP INDEX idx_agent_opinion_agent_topic"))
+        conn.execute(text(f"DROP INDEX {index}"))
     ensure_moderation_schema(world.engine)
     ensure_moderation_schema(world.engine)  # a second start changes nothing
-    names = [i["name"] for i in inspect(world.engine).get_indexes("agent_opinion")]
-    assert names.count("idx_agent_opinion_agent_topic") == 1
+    names = [i["name"] for i in inspect(world.engine).get_indexes(table)]
+    assert names.count(index) == 1
 
 
 def test_latest_opinion_uses_the_index(tmp_path):
@@ -81,3 +89,29 @@ def test_both_ways_of_searching_a_topic_agree(tmp_path, monkeypatch):
 def _post_rounds(engine):
     with engine.connect() as conn:
         return conn.execute(text("SELECT id, round FROM post")).all()
+
+
+@pytest.mark.parametrize(
+    "feed",
+    [
+        "rchrono",
+        "rchrono_popularity",
+        "rchrono_followers",
+        "rchrono_followers_popularity",
+        "rchrono_comments",
+    ],
+)
+def test_chronological_feeds_start_from_the_visible_rounds(tmp_path, feed):
+    world = World(tmp_path / "w.db")
+    args = [world.users[0], 5, 0, 10]
+    if "followers" in feed:
+        args.append(0.6)
+    with plans(world.engine) as found, Session(world.engine) as session:
+        assert getattr(feeds, f"recommend_{feed}")(session, *args)
+    assert found
+    for plan in found:
+        for step in plan.replace("TABLE ", "").split(" | "):
+            # "post" or its alias of the comments, read whole or indexed on the fly
+            assert not re.match(
+                r"(SCAN post(_\d)?\b|SEARCH post(_\d)? USING AUTOMATIC)", step
+            ), plan

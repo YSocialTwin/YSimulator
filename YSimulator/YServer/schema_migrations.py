@@ -141,11 +141,16 @@ def ensure_moderation_schema(engine) -> None:
 
 def ensure_performance_indexes(engine) -> None:
     """Create the indexes of the models that a database made by an earlier version lacks."""
-    from YSimulator.YServer.classes.models import Agent_Opinion
+    from YSimulator.YServer.classes.models import Agent_Opinion, Post
 
-    wanted = {"idx_agent_opinion_agent_topic": Agent_Opinion}
-    table_names = set(inspect(engine).get_table_names())
+    wanted = {"idx_agent_opinion_agent_topic": Agent_Opinion, "idx_post_comment_to": Post}
+    inspector = inspect(engine)
+    table_names = set(inspector.get_table_names())
     for name, model in wanted.items():
         table = model.__table__
-        if table.name in table_names:
-            next(i for i in table.indexes if i.name == name).create(bind=engine, checkfirst=True)
+        if table.name not in table_names:
+            continue
+        index = next(i for i in table.indexes if i.name == name)
+        existing = {column["name"] for column in inspector.get_columns(table.name)}
+        if {column.name for column in index.columns} <= existing:
+            index.create(bind=engine, checkfirst=True)
