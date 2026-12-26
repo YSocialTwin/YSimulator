@@ -52,6 +52,8 @@ def engines(tmp_path_factory):
         "collaborative_item_item",
         "content_based_features",
         "content_based_vector",
+        "similar_users_react",
+        "similar_users_posts",
     ],
 )
 def test_feed_on_postgresql(engines, feed):

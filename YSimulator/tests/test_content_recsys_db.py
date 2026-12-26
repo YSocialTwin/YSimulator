@@ -8,7 +8,7 @@ Uses the same successful mocking strategy as follow_recsys_db.py tests.
 import unittest
 from unittest.mock import Mock, patch
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 
 class TestRecommendRandom(unittest.TestCase):
@@ -725,11 +725,12 @@ class TestRecommendSimilarUsersReact(unittest.TestCase):
         from YSimulator.YServer.recsys.content_recsys_db import recommend_similar_users_react
 
         with patch("YSimulator.YServer.recsys.content_recsys_db.desc") as mock_desc:
-            with patch("YSimulator.YServer.recsys.content_recsys_db.aliased") as mock_aliased:
+            with patch(
+                "YSimulator.YServer.recsys.content_recsys_db.aliased", wraps=aliased
+            ) as mock_aliased:
                 mock_desc.return_value = Mock()
 
                 # Mock aliased to return different mocks for ReactorUser and TargetUser
-                mock_aliased.side_effect = [Mock(), Mock()]
 
                 mock_session = Mock(spec=Session)
                 mock_query = Mock()
@@ -758,9 +759,10 @@ class TestRecommendSimilarUsersReact(unittest.TestCase):
         from YSimulator.YServer.recsys.content_recsys_db import recommend_similar_users_react
 
         with patch("YSimulator.YServer.recsys.content_recsys_db.desc") as mock_desc:
-            with patch("YSimulator.YServer.recsys.content_recsys_db.aliased") as mock_aliased:
+            with patch(
+                "YSimulator.YServer.recsys.content_recsys_db.aliased", wraps=aliased
+            ) as mock_aliased:
                 mock_desc.return_value = Mock()
-                mock_aliased.side_effect = [Mock(), Mock()]
 
                 mock_session = Mock(spec=Session)
                 mock_query = Mock()
@@ -793,11 +795,12 @@ class TestRecommendSimilarUsersPosts(unittest.TestCase):
         from YSimulator.YServer.recsys.content_recsys_db import recommend_similar_users_posts
 
         with patch("YSimulator.YServer.recsys.content_recsys_db.desc") as mock_desc:
-            with patch("YSimulator.YServer.recsys.content_recsys_db.aliased") as mock_aliased:
+            with patch(
+                "YSimulator.YServer.recsys.content_recsys_db.aliased", wraps=aliased
+            ) as mock_aliased:
                 mock_desc.return_value = Mock()
 
                 # Mock aliased to return different mocks for PostAuthor and TargetUser
-                mock_aliased.side_effect = [Mock(), Mock()]
 
                 mock_session = Mock(spec=Session)
                 mock_query = Mock()
@@ -825,9 +828,10 @@ class TestRecommendSimilarUsersPosts(unittest.TestCase):
         from YSimulator.YServer.recsys.content_recsys_db import recommend_similar_users_posts
 
         with patch("YSimulator.YServer.recsys.content_recsys_db.desc") as mock_desc:
-            with patch("YSimulator.YServer.recsys.content_recsys_db.aliased") as mock_aliased:
+            with patch(
+                "YSimulator.YServer.recsys.content_recsys_db.aliased", wraps=aliased
+            ) as mock_aliased:
                 mock_desc.return_value = Mock()
-                mock_aliased.side_effect = [Mock(), Mock()]
 
                 mock_session = Mock(spec=Session)
                 mock_query = Mock()
@@ -855,9 +859,10 @@ class TestRecommendSimilarUsersPosts(unittest.TestCase):
         from YSimulator.YServer.recsys.content_recsys_db import recommend_similar_users_posts
 
         with patch("YSimulator.YServer.recsys.content_recsys_db.desc") as mock_desc:
-            with patch("YSimulator.YServer.recsys.content_recsys_db.aliased") as mock_aliased:
+            with patch(
+                "YSimulator.YServer.recsys.content_recsys_db.aliased", wraps=aliased
+            ) as mock_aliased:
                 mock_desc.return_value = Mock()
-                mock_aliased.side_effect = [Mock(), Mock()]
 
                 mock_session = Mock(spec=Session)
                 mock_query = Mock()

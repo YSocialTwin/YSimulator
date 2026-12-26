@@ -20,6 +20,7 @@ from YSimulator.YServer.classes.models import (
     User_mgmt,
     UserInterest,
 )
+from YSimulator.YServer.recsys.age_bands import age_band_sql
 from YSimulator.YServer.recsys.ordered_join import ordered_join
 
 
@@ -634,7 +635,7 @@ def recommend_similar_users_react(
 ) -> tuple[List[str], bool]:
     """
     Posts from similar users (based on demographics/personality) that they reacted to.
-    Similarity defined by age_group, gender, or political leaning.
+    Similarity defined by age band, gender, or political leaning.
 
     Args:
         session: SQLAlchemy session object
@@ -651,11 +652,15 @@ def recommend_similar_users_react(
     TargetUser = aliased(User_mgmt)
 
     query = (
-        session.query(Post.id)
-        .join(Round, Post.round == Round.id)
-        .join(Reaction, Post.id == Reaction.post_id)
-        .join(ReactorUser, Reaction.user_id == ReactorUser.id)
-        .join(TargetUser, TargetUser.id == agent_id)
+        _from_rounds(
+            session,
+            Post.id,
+            then=(
+                (Reaction, Reaction.post_id == Post.id),
+                (ReactorUser, ReactorUser.id == Reaction.user_id),
+                (TargetUser, TargetUser.id == agent_id),
+            ),
+        )
         .filter(
             or_(
                 Round.day > visibility_day,
@@ -665,7 +670,7 @@ def recommend_similar_users_react(
             ReactorUser.id != agent_id,
             Reaction.type == "LIKE",
             or_(
-                ReactorUser.age_group == TargetUser.age_group,
+                age_band_sql(ReactorUser.age) == age_band_sql(TargetUser.age),
                 ReactorUser.gender == TargetUser.gender,
                 ReactorUser.leaning == TargetUser.leaning,
             ),
@@ -690,7 +695,7 @@ def recommend_similar_users_posts(
 ) -> tuple[List[str], bool]:
     """
     Posts created by similar users (based on demographics/personality).
-    Similarity defined by age_group, gender, or political leaning.
+    Similarity defined by age band, gender, or political leaning.
 
     Args:
         session: SQLAlchemy session object
@@ -707,10 +712,14 @@ def recommend_similar_users_posts(
     TargetUser = aliased(User_mgmt)
 
     query = (
-        session.query(Post.id)
-        .join(Round, Post.round == Round.id)
-        .join(PostAuthor, Post.user_id == PostAuthor.id)
-        .join(TargetUser, TargetUser.id == agent_id)
+        _from_rounds(
+            session,
+            Post.id,
+            then=(
+                (PostAuthor, PostAuthor.id == Post.user_id),
+                (TargetUser, TargetUser.id == agent_id),
+            ),
+        )
         .filter(
             or_(
                 Round.day > visibility_day,
@@ -718,7 +727,7 @@ def recommend_similar_users_posts(
             ),
             Post.user_id != agent_id,
             or_(
-                PostAuthor.age_group == TargetUser.age_group,
+                age_band_sql(PostAuthor.age) == age_band_sql(TargetUser.age),
                 PostAuthor.gender == TargetUser.gender,
                 PostAuthor.leaning == TargetUser.leaning,
             ),

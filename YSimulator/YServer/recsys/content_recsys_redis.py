@@ -17,6 +17,7 @@ from YSimulator.YServer.classes.models import (
     User_mgmt,
     UserInterest,
 )
+from YSimulator.YServer.recsys.age_bands import age_band, age_band_sql
 from YSimulator.YServer.recsys.content_recsys_db import followed_ids
 
 # Constants for hybrid linear ranker
@@ -139,8 +140,13 @@ def _get_user_follows(user_id: str, redis_client, redis_key_fn, db_engine=None) 
         return {row[0] for row in query.all()}
 
 
+def _same_age_band(profile: Dict[str, Any], band) -> bool:
+    """Whether the profile is in the given age band; no age is alike to none."""
+    return band is not None and age_band(profile.get("age")) == band
+
+
 def _get_user_profile(user_id: str, redis_client, redis_key_fn, db_engine=None) -> Dict[str, Any]:
-    """Get user profile (age_group/gender/leaning) from Redis with SQL fallback."""
+    """Get user profile (age/gender/leaning) from Redis with SQL fallback."""
     for key in (redis_key_fn("users", user_id), redis_key_fn("user_mgmt", user_id)):
         if redis_client.exists(key):
             data = redis_client.hgetall(key)
@@ -155,7 +161,7 @@ def _get_user_profile(user_id: str, redis_client, redis_key_fn, db_engine=None) 
         if not user:
             return {}
         return {
-            "age_group": getattr(user, "age_group", None),
+            "age": user.age,
             "gender": user.gender,
             "leaning": user.leaning,
         }
@@ -646,7 +652,7 @@ def recommend_similar_users_react_redis(
 
     if agent_data:
         # Redis implementation using cached user data
-        agent_age_group = agent_data.get("age_group")
+        agent_age_band = age_band(agent_data.get("age"))
         agent_gender = agent_data.get("gender")
         agent_leaning = agent_data.get("leaning")
 
@@ -668,7 +674,7 @@ def recommend_similar_users_react_redis(
                 if user_data:
                     # Check similarity
                     if (
-                        user_data.get("age_group") == agent_age_group
+                        _same_age_band(user_data, agent_age_band)
                         or user_data.get("gender") == agent_gender
                         or user_data.get("leaning") == agent_leaning
                     ):
@@ -717,7 +723,7 @@ def recommend_similar_users_react_redis(
                     ReactorUser.id != agent_id,
                     Reaction.type == "LIKE",
                     or_(
-                        ReactorUser.age_group == TargetUser.age_group,
+                        age_band_sql(ReactorUser.age) == age_band_sql(TargetUser.age),
                         ReactorUser.gender == TargetUser.gender,
                         ReactorUser.leaning == TargetUser.leaning,
                     ),
@@ -775,7 +781,7 @@ def recommend_similar_users_posts_redis(
 
     if agent_data:
         # Redis implementation using cached user data
-        agent_age_group = agent_data.get("age_group")
+        agent_age_band = age_band(agent_data.get("age"))
         agent_gender = agent_data.get("gender")
         agent_leaning = agent_data.get("leaning")
 
@@ -794,7 +800,7 @@ def recommend_similar_users_posts_redis(
                     )
                     if author_data:
                         similarity_score = 0
-                        if author_data.get("age_group") == agent_age_group:
+                        if _same_age_band(author_data, agent_age_band):
                             similarity_score += 1
                         if author_data.get("gender") == agent_gender:
                             similarity_score += 1
@@ -844,7 +850,7 @@ def recommend_similar_users_posts_redis(
                 .filter(
                     Post.user_id != agent_id,
                     or_(
-                        PostAuthor.age_group == TargetUser.age_group,
+                        age_band_sql(PostAuthor.age) == age_band_sql(TargetUser.age),
                         PostAuthor.gender == TargetUser.gender,
                         PostAuthor.leaning == TargetUser.leaning,
                     ),

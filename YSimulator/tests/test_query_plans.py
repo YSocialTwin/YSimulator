@@ -103,6 +103,8 @@ def _post_rounds(engine):
         "rchrono_comments",
         "common_interests",
         "common_user_interests",
+        "similar_users_react",
+        "similar_users_posts",
     ],
 )
 def test_feeds_start_from_the_visible_rounds(tmp_path, feed):
