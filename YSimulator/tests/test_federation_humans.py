@@ -89,6 +89,7 @@ def test_actions_are_stored_like_the_ones_of_an_agent(host):  # noqa: F811
         )
         assert s.scalars(select(Hashtag).where(Hashtag.hashtag == "#sport")).first() is not None
         assert s.scalars(select(Reaction).where(Reaction.user_id == acc)).one().type == "like"
+        assert s.get(Post, pid).reaction_count == 1  # the like counts for popularity
         f = s.scalars(select(Follow).where(Follow.follower_id == acc)).one()
         assert f.user_id == U[1] and f.action == "follow"
 

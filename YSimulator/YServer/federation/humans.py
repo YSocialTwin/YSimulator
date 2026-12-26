@@ -17,7 +17,7 @@ import re
 import uuid
 from typing import Any, Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 MAX_ACTIONS = 20
@@ -279,6 +279,12 @@ class HumanGateway:
         pid = self._ref(act, "post_id")
         if s.get(Post, pid) is None:
             raise LookupError("post")
+        # as for the reaction of an agent, the post gets more popular
+        s.execute(
+            update(Post)
+            .where(Post.id == pid)
+            .values(reaction_count=func.coalesce(Post.reaction_count, 0) + 1)
+        )
         s.add(
             Reaction(
                 id=str(uuid.uuid4()), post_id=pid, user_id=uid, type=act["reaction"], round=rnd
