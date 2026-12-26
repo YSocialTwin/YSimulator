@@ -37,7 +37,7 @@ class TestRecommendRandom(unittest.TestCase):
 
         assert result == ["post1", "post2", "post3"]
         assert mock_session.query.called
-        assert mock_query.join.called
+        assert mock_query.select_from.called
         assert mock_query.filter.called
         assert mock_query.order_by.called
         assert mock_query.limit.called

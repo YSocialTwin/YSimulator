@@ -38,6 +38,17 @@ RECENT_AFFINITY_DISCOUNT = 0.5  # Weight for recent interactions (50% of total a
 SIMILAR_USERS_SAMPLE_LIMIT = 100  # Max users to consider for similarity calculation (performance)
 
 
+def _from_rounds(session, *columns, then=()):
+    """
+    A query over the posts and their rounds, read from the rounds.
+
+    The visible rounds are few, the posts grow with every simulated day (see ``ordered_join``).
+    """
+    return session.query(*columns).select_from(
+        ordered_join(Round, (Post, Post.round == Round.id), *then)
+    )
+
+
 def recommend_random(
     session, agent_id: str, visibility_day: int, visibility_hour: int, limit: int
 ) -> List[str]:
@@ -55,8 +66,7 @@ def recommend_random(
         List of post UUIDs
     """
     query = (
-        session.query(Post.id)
-        .join(Round, Post.round == Round.id)
+        _from_rounds(session, Post.id)
         .filter(
             or_(
                 Round.day > visibility_day,
@@ -114,17 +124,6 @@ def _agent_interests(agent_id: str):
         .where(UserInterest.user_id == agent_id)
         .group_by(UserInterest.interest_id)
         .subquery()
-    )
-
-
-def _from_rounds(session, *columns, then=()):
-    """
-    A query over the posts and their rounds, read from the rounds.
-
-    The visible rounds are few, the posts grow with every simulated day (see ``ordered_join``).
-    """
-    return session.query(*columns).select_from(
-        ordered_join(Round, (Post, Post.round == Round.id), *then)
     )
 
 

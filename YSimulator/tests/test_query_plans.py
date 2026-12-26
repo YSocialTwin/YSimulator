@@ -94,6 +94,7 @@ def _post_rounds(engine):
 @pytest.mark.parametrize(
     "feed",
     [
+        "random",
         "rchrono",
         "rchrono_popularity",
         "rchrono_followers",
