@@ -67,6 +67,8 @@ def test_loopback_detection():
     assert not rs.is_loopback_host("0.0.0.0")
     assert not rs.is_loopback_host("192.0.2.10")
     assert not rs.is_loopback_host("example.org")
+    assert rs.is_loopback_host("::ffff:127.0.0.1")
+    assert not rs.is_loopback_host("::ffff:192.0.2.10")
 
 
 def test_mode_defaults_to_local_and_rejects_unknown_values(clean_env, monkeypatch):

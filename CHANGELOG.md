@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- Python older than 3.13 did not report an IPv4-mapped loopback address (`::ffff:127.0.0.1`) as loopback: the server refused to start, saying that the Ray ports were reachable from the network. Test: `YSimulator/tests/test_ray_security.py`.
 - The shared Ray cluster no longer belongs to the first experiment server: stopping that experiment killed the actors of all the others ("Owner's node has crashed"). A small keeper process owns the cluster, stays while a server uses it (and 5 minutes after), and discards the named actors left by a stopped experiment. Linux and macOS from source; `YSOCIAL_RAY_KEEPER=0` restores the old behaviour.
 - Stress/reward: a variation written before the agent's read of the same round (plugin agents, e.g. the moderator) was added twice; the stored aggregate is now the state at the start of the round. Test: `YSimulator/tests/test_stress_reward_external_writers.py`.
 - Memory: `memory_digest_update_cadence_rounds`, `memory_reflection_cadence_rounds`, `memory_reflection_min_events`, `memory_nuance_min_score`, `memory_nuance_callback_probability` and `memory_nuance_cues_max_chars` now reach the memory engine (the `yclient-memory` package is unchanged). Test: `YSimulator/tests/test_memory_unmapped_settings.py`.

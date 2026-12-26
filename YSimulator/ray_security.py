@@ -104,9 +104,12 @@ def is_loopback_host(host: Optional[str]) -> bool:
     if host.lower() == "localhost":
         return True
     try:
-        return ipaddress.ip_address(host).is_loopback
+        address = ipaddress.ip_address(host)
     except ValueError:
         return False
+    # Before Python 3.13 an IPv4-mapped loopback (::ffff:127.0.0.1) is not reported as loopback.
+    mapped = getattr(address, "ipv4_mapped", None)
+    return (mapped or address).is_loopback
 
 
 def resolve_mode(env: Optional[MutableMapping[str, str]] = None) -> str:
