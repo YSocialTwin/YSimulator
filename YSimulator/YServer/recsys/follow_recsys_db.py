@@ -33,16 +33,15 @@ def recommend_random_follows(
         List of recommended user IDs
     """
     try:
-        # Get candidates excluding agent and already following
-        candidates_query = session.query(User_mgmt).filter(User_mgmt.id != agent_id)
+        # Get candidates excluding agent and already following. Only the ids: loading every
+        # user with all its columns made each call grow with the population.
+        candidates_query = session.query(User_mgmt.id).filter(User_mgmt.id != agent_id)
 
         if following_ids:
             candidates_query = candidates_query.filter(User_mgmt.id.notin_(following_ids))
 
-        candidates = candidates_query.all()
-        candidate_ids = [c.id for c in candidates]
-        random.shuffle(candidate_ids)
-        return candidate_ids[:n_neighbors]
+        candidate_ids = [row[0] for row in candidates_query.all()]
+        return random.sample(candidate_ids, max(0, min(n_neighbors, len(candidate_ids))))
 
     except Exception:
         return []
