@@ -41,6 +41,10 @@ class InterestManager:
         # Format: {agent_id: {"topics": [topic_names], "counts": [interaction_counts]}}
         self.agent_interests = {}
 
+        # Agents whose interests changed and were not recomputed yet: {agent_id: round_id
+        # of the last change}. Recomputed when the interests are read.
+        self._to_recompute = {}
+
         # Current round ID for windowing calculations
         self.current_round_id = None
 
@@ -157,6 +161,7 @@ class InterestManager:
                     counts.append(count)
 
         # Update in-memory state
+        self._to_recompute.pop(agent_id, None)
         if topics:
             self.agent_interests[agent_id] = {"topics": topics, "counts": counts}
         elif agent_id in self.agent_interests:
@@ -175,8 +180,12 @@ class InterestManager:
             topic_name: Name of the topic
             increment: Amount to increment the counter (default: 1)
         """
-        # Now we just recompute from the database instead of incrementing
-        self.recompute_agent_interests_from_window(agent_id)
+        # The window query is run when the interests are read (get_agent_interests), once
+        # per agent instead of once per action.
+        if not self.current_round_id:
+            self.recompute_agent_interests_from_window(agent_id)  # warns
+            return
+        self._to_recompute[str(agent_id)] = self.current_round_id
 
     def recompute_all_agent_interests(self, agent_ids: List[str]):
         """
@@ -219,7 +228,33 @@ class InterestManager:
         Returns:
             Dict: agent_interests dictionary with format {agent_id: {"topics": [...], "counts": [...]}}
         """
+        self.recompute_pending()
         return dict(self.agent_interests)
+
+    def recompute_pending(self) -> None:
+        """
+        Recompute the agents changed since the last read, each with the window as it was
+        at the round of its last change.
+        """
+        if not self._to_recompute:
+            return
+        pending = dict(self._to_recompute)
+
+        counts_by_agent = None
+        count_pending = getattr(self.db, "compute_interest_counts_at_rounds", None)
+        if count_pending:
+            counts_by_agent = count_pending(pending, self.attention_window)
+
+        if isinstance(counts_by_agent, dict):  # one query for all of them (SQL backend)
+            names = self._topic_names()
+            for agent_id in pending:
+                self._set_from_counts(agent_id, counts_by_agent.get(agent_id, {}), names.get)
+        else:
+            for agent_id, round_id in pending.items():
+                counts = self.db.compute_interest_counts_in_window(
+                    agent_id, round_id, self.attention_window
+                )
+                self._set_from_counts(agent_id, counts, self.get_topic_name_from_id)
 
     def set_agent_interests(self, agent_id: str, topics: List[str], counts: List[int]):
         """
@@ -231,6 +266,7 @@ class InterestManager:
             counts: List of interaction counts
         """
         if topics and counts:
+            self._to_recompute.pop(str(agent_id), None)
             self.agent_interests[str(agent_id)] = {"topics": list(topics), "counts": list(counts)}
 
     def get_article_topics(self, article_id: str) -> List[str]:

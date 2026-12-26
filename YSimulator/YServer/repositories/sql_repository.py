@@ -1970,6 +1970,69 @@ class SQLInterestRepository(InterestRepository):
             counts.setdefault(user_id, {})[interest_id] = rows_in_window
         return counts
 
+    def get_interest_counts_at_rounds(
+        self, round_of_user: Dict[str, str], attention_window: int
+    ) -> Optional[Dict[str, Dict[str, int]]]:
+        """
+        ``get_user_interests_in_window_old`` for some users, each at its own round.
+
+        The rows of the widest window are read once, and each user counts those from the
+        start of its own.
+
+        Returns:
+            Map of user_id to {interest_id: rows}, or None if the query failed
+        """
+        try:
+            with Session(self.engine) as session:
+                numbers = {
+                    round_id: (day - 1) * 24 + hour
+                    for round_id, day, hour in session.query(Round.id, Round.day, Round.hour)
+                    .filter(Round.id.in_(sorted(set(round_of_user.values()))))
+                    .all()
+                }
+                starts = {  # first (day, hour) of the window of each user
+                    user_id: divmod(max(0, numbers[round_id] - attention_window), 24)
+                    for user_id, round_id in round_of_user.items()
+                    if round_id in numbers
+                }
+                if not starts:
+                    return {}
+                starts = {user: (day + 1, hour) for user, (day, hour) in starts.items()}
+
+                first_day, first_hour = min(starts.values())
+                rows = (
+                    session.query(
+                        UserInterest.user_id,
+                        UserInterest.interest_id,
+                        Round.day,
+                        Round.hour,
+                        func.count(),
+                    )
+                    .select_from(
+                        ordered_join(Round, (UserInterest, UserInterest.round_id == Round.id))
+                    )
+                    .filter(
+                        (Round.day > first_day)
+                        | ((Round.day == first_day) & (Round.hour >= first_hour))
+                    )
+                    .group_by(UserInterest.user_id, UserInterest.interest_id, Round.day, Round.hour)
+                    .all()
+                )
+        except Exception as e:
+            self.logger.error(
+                f"Error counting the interests of some users: {e}",
+                extra={"extra_data": {"error": str(e)}},
+            )
+            return None
+
+        counts: Dict[str, Dict[str, int]] = {}
+        for user_id, interest_id, day, hour, rows_of_round in rows:
+            start = starts.get(user_id)
+            if start is not None and (day, hour) >= start:
+                of_user = counts.setdefault(user_id, {})
+                of_user[interest_id] = of_user.get(interest_id, 0) + rows_of_round
+        return counts
+
 
 class SQLRecommendationRepository(RecommendationRepository):
     """SQLAlchemy implementation of RecommendationRepository."""
