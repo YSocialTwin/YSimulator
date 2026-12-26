@@ -135,3 +135,17 @@ def ensure_moderation_schema(engine) -> None:
                 )
     inspector = inspect(engine)
     _ensure_sys_messages_duration_schema(engine, inspector)
+
+    ensure_performance_indexes(engine)
+
+
+def ensure_performance_indexes(engine) -> None:
+    """Create the indexes of the models that a database made by an earlier version lacks."""
+    from YSimulator.YServer.classes.models import Agent_Opinion
+
+    wanted = {"idx_agent_opinion_agent_topic": Agent_Opinion}
+    table_names = set(inspect(engine).get_table_names())
+    for name, model in wanted.items():
+        table = model.__table__
+        if table.name in table_names:
+            next(i for i in table.indexes if i.name == name).create(bind=engine, checkfirst=True)

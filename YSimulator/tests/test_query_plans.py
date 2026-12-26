@@ -1,0 +1,51 @@
+"""
+The queries of a long run must not read whole tables that grow with the simulated days, and
+databases made by an earlier version must get the indexes.
+"""
+
+from contextlib import contextmanager
+
+from sqlalchemy import event, inspect, text
+
+from YSimulator.tests.recsys_fixture import World
+from YSimulator.YServer.repositories.sql_repository import SQLInterestRepository
+from YSimulator.YServer.schema_migrations import ensure_moderation_schema
+
+
+@contextmanager
+def plans(engine):
+    """The SQLite plan of every SELECT run inside the block, one string per statement."""
+    statements, found = [], []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith(("SELECT", "WITH")):
+            statements.append((statement, parameters))
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        yield found
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    with engine.connect() as conn:
+        for statement, parameters in statements:
+            rows = conn.exec_driver_sql("EXPLAIN QUERY PLAN " + statement, parameters)
+            found.append(" | ".join(row[-1] for row in rows))
+
+
+def test_opinion_index_is_added_to_an_existing_database(tmp_path):
+    world = World(tmp_path / "old.db")
+    with world.engine.begin() as conn:
+        conn.execute(text("DROP INDEX idx_agent_opinion_agent_topic"))
+    ensure_moderation_schema(world.engine)
+    ensure_moderation_schema(world.engine)  # a second start changes nothing
+    names = [i["name"] for i in inspect(world.engine).get_indexes("agent_opinion")]
+    assert names.count("idx_agent_opinion_agent_topic") == 1
+
+
+def test_latest_opinion_uses_the_index(tmp_path):
+    world = World(tmp_path / "w.db")
+    with plans(world.engine) as found:
+        SQLInterestRepository(world.engine).get_latest_agent_opinion(
+            world.users[0], world.topics[0]
+        )
+    assert found and all("idx_agent_opinion_agent_topic" in plan for plan in found), found

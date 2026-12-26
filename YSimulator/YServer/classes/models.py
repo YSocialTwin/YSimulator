@@ -827,3 +827,12 @@ class StressReward(Base):
 
 Index("idx_stress_reward_uid", StressReward.uid)
 Index("idx_stress_reward_tid", StressReward.tid)
+
+# The latest opinion of an agent on a topic is read for every comment.
+Index(
+    "idx_agent_opinion_agent_topic",
+    Agent_Opinion.agent_id,
+    Agent_Opinion.topic_id,
+    Agent_Opinion.tid,
+    Agent_Opinion.id,
+)
