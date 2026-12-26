@@ -7,6 +7,9 @@ Handles opinion existence checks, updates, and neighbor opinion retrieval.
 import logging
 from typing import List, Optional
 
+from YSimulator.YServer.recsys.content_recsys_db import followed_ids
+from YSimulator.YServer.recsys.redis_follows import current_follow_rows
+
 
 class OpinionHandler:
     """
@@ -158,14 +161,15 @@ class OpinionHandler:
         follow_pattern = self.db.get_redis_key_pattern("follow", "*")
         # Note: Using KEYS here for consistency with follow_recsys_redis.py
         # For large-scale production deployments, consider using SCAN instead
-        follow_keys = self.db.redis_client.keys(follow_pattern)
+        follow_rows = current_follow_rows(
+            self.db.redis_client, self.db._redis_key, self.db.redis_client.keys(follow_pattern)
+        )
 
         # Encode agent_id once for efficiency
         agent_id_bytes = agent_id.encode()
 
         followee_ids = set()
-        for key in follow_keys:
-            follow_data = self.db.redis_client.hgetall(key)
+        for follow_data in follow_rows:
             # Check if this is a follow relationship for the agent
             if (
                 follow_data.get(b"follower_id") == agent_id_bytes
@@ -191,18 +195,9 @@ class OpinionHandler:
         """Get neighbors opinions using SQL backend."""
         from sqlalchemy.orm import Session
 
-        from YSimulator.YServer.classes.models import Follow
-
         with Session(self.db.engine) as session:
-            # Get list of user_ids that agent follows (where agent is the follower and
-            # action='follow')
-            followees_query = (
-                session.query(Follow.user_id)
-                .filter(Follow.follower_id == agent_id, Follow.action == "follow")
-                .all()
-            )
-
-            followee_ids = [row[0] for row in followees_query]
+            # The user_ids that the agent follows now
+            followee_ids = sorted(followed_ids(session, agent_id))
 
             if not followee_ids:
                 return []

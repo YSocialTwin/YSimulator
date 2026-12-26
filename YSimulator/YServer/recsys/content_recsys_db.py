@@ -6,8 +6,9 @@ All functions follow a consistent signature for easy integration with the server
 """
 
 from typing import List
+from weakref import WeakKeyDictionary
 
-from sqlalchemy import and_, desc, func, or_, select
+from sqlalchemy import and_, case, desc, func, or_, select, tuple_
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql import functions
 
@@ -97,11 +98,49 @@ def _latest_follows(*criteria):
         order_by=(Round.day.desc().nulls_last(), Round.hour.desc().nulls_last()),
     )
     return (
-        select(Follow.user_id, Follow.action, newest.label("newest"))
+        select(Follow.follower_id, Follow.user_id, Follow.action, newest.label("newest"))
         .outerjoin(Round, Follow.round == Round.id)
         .where(*criteria)
         .subquery()
     )
+
+
+def current_follows(*criteria):
+    """The ``(follower_id, user_id)`` edges matching ``criteria`` that are still in place."""
+    rows = _latest_follows(*criteria)
+    return (
+        select(rows.c.follower_id, rows.c.user_id)
+        .where(rows.c.newest == 1, rows.c.action == "follow")
+        .subquery()
+    )
+
+
+# Per engine: the number of follow rows and what ``undone_follow_rows`` found then
+_UNDONE_FOLLOWS = WeakKeyDictionary()
+
+
+def undone_follow_rows(session) -> dict:
+    """
+    For each account, how many of its ``follow`` rows do not stand for a follower it has now.
+
+    Only the pairs with at least one unfollow are read, and only again after new rows: follows and
+    unfollows are only ever added, mostly between one slot and the next.
+    """
+    total = session.query(func.count(Follow.id)).scalar()
+    engine = session.get_bind()
+    cached = _UNDONE_FOLLOWS.get(engine)
+    if cached and cached[0] == total:
+        return cached[1]
+    undone = select(Follow.follower_id, Follow.user_id).where(Follow.action == "unfollow")
+    rows = _latest_follows(tuple_(Follow.follower_id, Follow.user_id).in_(undone))
+    excess = func.sum(
+        case((rows.c.action == "follow", 1), else_=0)
+        - case((and_(rows.c.newest == 1, rows.c.action == "follow"), 1), else_=0)
+    )
+    query = session.query(rows.c.user_id, excess).group_by(rows.c.user_id)
+    result = {user: count for user, count in query.all() if count}
+    _UNDONE_FOLLOWS[engine] = (total, result)
+    return result
 
 
 def currently_followed(agent_id: str):

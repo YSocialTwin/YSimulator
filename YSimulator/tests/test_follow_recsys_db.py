@@ -5,7 +5,7 @@ Tests SQL-based follow recommendation algorithms using mock SQLAlchemy sessions.
 Uses the same successful mocking strategy as content_recsys_redis.py tests.
 """
 
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from sqlalchemy.orm import Session
 
@@ -428,6 +428,7 @@ class TestRecommendAdamicAdar:
         assert isinstance(result, list)
 
 
+@patch("YSimulator.YServer.recsys.follow_recsys_db.undone_follow_rows", Mock(return_value={}))
 class TestRecommendPreferentialAttachment:
     """Test preferential attachment (popularity-based) recommendations."""
 

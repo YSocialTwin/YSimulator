@@ -11,6 +11,8 @@ from typing import List
 
 from redis import Redis
 
+from YSimulator.YServer.recsys.redis_follows import current_follow_rows
+
 
 def recommend_random_follows_redis(
     redis_client: Redis, redis_key_func, agent_id: str, n_neighbors: int, logger
@@ -38,11 +40,12 @@ def recommend_random_follows_redis(
 
         # Get users agent is following
         follow_pattern = redis_key_func("follow", "*")
-        follow_keys = redis_client.keys(follow_pattern)
+        follow_rows = current_follow_rows(
+            redis_client, redis_key_func, redis_client.keys(follow_pattern)
+        )
 
         following_ids = set()
-        for key in follow_keys:
-            follow_data = redis_client.hgetall(key)
+        for follow_data in follow_rows:
             if follow_data.get("follower_id") == agent_id and follow_data.get("action") == "follow":
                 following_ids.add(follow_data.get("user_id"))
 
@@ -87,11 +90,12 @@ def recommend_preferential_attachment_redis(
 
         # Get users agent is following
         follow_pattern = redis_key_func("follow", "*")
-        follow_keys = redis_client.keys(follow_pattern)
+        follow_rows = current_follow_rows(
+            redis_client, redis_key_func, redis_client.keys(follow_pattern)
+        )
 
         following_ids = set()
-        for key in follow_keys:
-            follow_data = redis_client.hgetall(key)
+        for follow_data in follow_rows:
             if follow_data.get("follower_id") == agent_id and follow_data.get("action") == "follow":
                 following_ids.add(follow_data.get("user_id"))
 
@@ -105,8 +109,7 @@ def recommend_preferential_attachment_redis(
         follower_counts = {}
         for candidate in candidates:
             count = 0
-            for key in follow_keys:
-                follow_data = redis_client.hgetall(key)
+            for follow_data in follow_rows:
                 if (
                     follow_data.get("user_id") == candidate
                     and follow_data.get("action") == "follow"
@@ -149,11 +152,12 @@ def recommend_common_neighbors_redis(
 
         # Get users agent is following
         follow_pattern = redis_key_func("follow", "*")
-        follow_keys = redis_client.keys(follow_pattern)
+        follow_rows = current_follow_rows(
+            redis_client, redis_key_func, redis_client.keys(follow_pattern)
+        )
 
         following_ids = set()
-        for key in follow_keys:
-            follow_data = redis_client.hgetall(key)
+        for follow_data in follow_rows:
             if follow_data.get("follower_id") == agent_id and follow_data.get("action") == "follow":
                 following_ids.add(follow_data.get("user_id"))
 
@@ -172,8 +176,7 @@ def recommend_common_neighbors_redis(
             # Check how many of agent's friends also follow this candidate
             for friend_id in following_ids:
                 # Check if friend follows candidate
-                for key in follow_keys:
-                    follow_data = redis_client.hgetall(key)
+                for follow_data in follow_rows:
                     if (
                         follow_data.get("follower_id") == friend_id
                         and follow_data.get("user_id") == candidate
@@ -245,11 +248,12 @@ def recommend_adamic_adar_redis(
 
         # Get users agent is following
         follow_pattern = redis_key_func("follow", "*")
-        follow_keys = redis_client.keys(follow_pattern)
+        follow_rows = current_follow_rows(
+            redis_client, redis_key_func, redis_client.keys(follow_pattern)
+        )
 
         following_ids = set()
-        for key in follow_keys:
-            follow_data = redis_client.hgetall(key)
+        for follow_data in follow_rows:
             if follow_data.get("follower_id") == agent_id and follow_data.get("action") == "follow":
                 following_ids.add(follow_data.get("user_id"))
 
@@ -268,8 +272,7 @@ def recommend_adamic_adar_redis(
             # Find which of agent's friends also follow this candidate
             for friend_id in following_ids:
                 # Check if friend follows candidate
-                for key in follow_keys:
-                    follow_data = redis_client.hgetall(key)
+                for follow_data in follow_rows:
                     if (
                         follow_data.get("follower_id") == friend_id
                         and follow_data.get("user_id") == candidate
@@ -294,8 +297,7 @@ def recommend_adamic_adar_redis(
         for neighbor in all_common_neighbors:
             # Count how many users this neighbor follows
             degree = 0
-            for key in follow_keys:
-                follow_data = redis_client.hgetall(key)
+            for follow_data in follow_rows:
                 if (
                     follow_data.get("follower_id") == neighbor
                     and follow_data.get("action") == "follow"
@@ -343,11 +345,12 @@ def recommend_resource_allocation_redis(
     try:
         # Get users agent is following
         follow_pattern = redis_key_func("follow", "*")
-        follow_keys = redis_client.keys(follow_pattern)
+        follow_rows = current_follow_rows(
+            redis_client, redis_key_func, redis_client.keys(follow_pattern)
+        )
 
         following_ids = set()
-        for key in follow_keys:
-            follow_data = redis_client.hgetall(key)
+        for follow_data in follow_rows:
             if follow_data.get("follower_id") == agent_id and follow_data.get("action") == "follow":
                 following_ids.add(follow_data.get("user_id"))
 
@@ -360,8 +363,7 @@ def recommend_resource_allocation_redis(
         candidate_common_neighbors = {}
         for friend_id in following_ids:
             # Get friends of friend
-            for key in follow_keys:
-                follow_data = redis_client.hgetall(key)
+            for follow_data in follow_rows:
                 if (
                     follow_data.get("follower_id") == friend_id
                     and follow_data.get("action") == "follow"
@@ -384,8 +386,7 @@ def recommend_resource_allocation_redis(
             for neighbor_id in common_neighbors:
                 # Count degree of common neighbor
                 degree = 0
-                for key in follow_keys:
-                    follow_data = redis_client.hgetall(key)
+                for follow_data in follow_rows:
                     if (
                         follow_data.get("follower_id") == neighbor_id
                         and follow_data.get("action") == "follow"
@@ -477,11 +478,12 @@ def recommend_cosine_similarity_redis(
 
         # Get following IDs
         follow_pattern = redis_key_func("follow", "*")
-        follow_keys = redis_client.keys(follow_pattern)
+        follow_rows = current_follow_rows(
+            redis_client, redis_key_func, redis_client.keys(follow_pattern)
+        )
 
         following_ids = set()
-        for key in follow_keys:
-            follow_data = redis_client.hgetall(key)
+        for follow_data in follow_rows:
             if follow_data.get("follower_id") == agent_id and follow_data.get("action") == "follow":
                 following_ids.add(follow_data.get("user_id"))
 
@@ -609,11 +611,12 @@ def recommend_co_engagement_redis(
 
         # Get following IDs
         follow_pattern = redis_key_func("follow", "*")
-        follow_keys = redis_client.keys(follow_pattern)
+        follow_rows = current_follow_rows(
+            redis_client, redis_key_func, redis_client.keys(follow_pattern)
+        )
 
         following_ids = set()
-        for key in follow_keys:
-            follow_data = redis_client.hgetall(key)
+        for follow_data in follow_rows:
             if follow_data.get("follower_id") == agent_id and follow_data.get("action") == "follow":
                 following_ids.add(follow_data.get("user_id"))
 
@@ -689,13 +692,14 @@ def recommend_random_walk_with_restart_redis(
     try:
         # Get users agent is following
         follow_pattern = redis_key_func("follow", "*")
-        follow_keys = redis_client.keys(follow_pattern)
+        follow_rows = current_follow_rows(
+            redis_client, redis_key_func, redis_client.keys(follow_pattern)
+        )
 
         following_ids = set()
         follow_graph = {}  # Map of follower_id -> list of user_ids they follow
 
-        for key in follow_keys:
-            follow_data = redis_client.hgetall(key)
+        for follow_data in follow_rows:
             if follow_data.get("action") == "follow":
                 follower_id = follow_data.get("follower_id")
                 user_id = follow_data.get("user_id")
@@ -802,11 +806,12 @@ def recommend_reactions_on_content_redis(
 
         # Get following IDs
         follow_pattern = redis_key_func("follow", "*")
-        follow_keys = redis_client.keys(follow_pattern)
+        follow_rows = current_follow_rows(
+            redis_client, redis_key_func, redis_client.keys(follow_pattern)
+        )
 
         following_ids = set()
-        for key in follow_keys:
-            follow_data = redis_client.hgetall(key)
+        for follow_data in follow_rows:
             if follow_data.get("follower_id") == agent_id and follow_data.get("action") == "follow":
                 following_ids.add(follow_data.get("user_id"))
 
@@ -881,11 +886,12 @@ def recommend_activity_redis(
     try:
         # Get users agent is following
         follow_pattern = redis_key_func("follow", "*")
-        follow_keys = redis_client.keys(follow_pattern)
+        follow_rows = current_follow_rows(
+            redis_client, redis_key_func, redis_client.keys(follow_pattern)
+        )
 
         following_ids = set()
-        for key in follow_keys:
-            follow_data = redis_client.hgetall(key)
+        for follow_data in follow_rows:
             if follow_data.get("follower_id") == agent_id and follow_data.get("action") == "follow":
                 following_ids.add(follow_data.get("user_id"))
 
@@ -989,13 +995,14 @@ def recommend_two_hop_ego_sampling_redis(
     try:
         # Get users agent is following
         follow_pattern = redis_key_func("follow", "*")
-        follow_keys = redis_client.keys(follow_pattern)
+        follow_rows = current_follow_rows(
+            redis_client, redis_key_func, redis_client.keys(follow_pattern)
+        )
 
         following_ids = set()
         follow_graph = {}  # Map: follower_id -> list of user_ids they follow
 
-        for key in follow_keys:
-            follow_data = redis_client.hgetall(key)
+        for follow_data in follow_rows:
             if follow_data.get("action") == "follow":
                 follower_id = follow_data.get("follower_id")
                 user_id = follow_data.get("user_id")

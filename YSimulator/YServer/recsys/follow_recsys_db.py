@@ -9,10 +9,11 @@ import math
 import random
 from typing import List
 
-from sqlalchemy import desc, func
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import desc, func, select
+from sqlalchemy.orm import Session
 
 from YSimulator.YServer.classes.models import Follow, User_mgmt
+from YSimulator.YServer.recsys.content_recsys_db import current_follows, undone_follow_rows
 
 
 def recommend_random_follows(
@@ -70,25 +71,14 @@ def recommend_common_neighbors(
             # No following, fallback to random
             return recommend_random_follows(session, agent_id, following_ids, n_neighbors)
 
-        # Find users with common neighbors (friend-of-friend)
-        # f1: agent's follows, f2: friends of friends
-        Follow1 = aliased(Follow)
-        Follow2 = aliased(Follow)
-
-        following_list = list(following_ids) if following_ids else [agent_id]
+        # Find users with common neighbors (friend-of-friend), over the follows still in place
+        following_list = list(following_ids)
+        edges = current_follows(Follow.follower_id.in_(following_list))
 
         fof_query = (
-            session.query(Follow2.user_id, func.count().label("common_count"))
-            .select_from(Follow1)
-            .join(Follow2, Follow1.user_id == Follow2.follower_id)
-            .filter(
-                Follow1.follower_id == agent_id,
-                Follow1.action == "follow",
-                Follow2.action == "follow",
-                Follow2.user_id != agent_id,
-                Follow2.user_id.notin_(following_list),
-            )
-            .group_by(Follow2.user_id)
+            session.query(edges.c.user_id, func.count().label("common_count"))
+            .filter(edges.c.user_id != agent_id, edges.c.user_id.notin_(following_list))
+            .group_by(edges.c.user_id)
             .order_by(desc("common_count"))
             .limit(n_neighbors)
         )
@@ -139,27 +129,17 @@ def recommend_jaccard(
             return recommend_random_follows(session, agent_id, following_ids, n_neighbors)
 
         # Get friend-of-friend candidates with common neighbors count
-        Follow1 = aliased(Follow)
-        Follow2 = aliased(Follow)
-
         following_list = list(following_ids)
+        edges = current_follows(Follow.follower_id.in_(following_list))
 
         # Get common neighbors count for each candidate
         common_query = (
             session.query(
-                Follow2.user_id.label("candidate_id"),
-                func.count(func.distinct(Follow1.user_id)).label("common_count"),
+                edges.c.user_id.label("candidate_id"),
+                func.count().label("common_count"),
             )
-            .select_from(Follow1)
-            .join(Follow2, Follow1.user_id == Follow2.follower_id)
-            .filter(
-                Follow1.follower_id == agent_id,
-                Follow1.action == "follow",
-                Follow2.action == "follow",
-                Follow2.user_id != agent_id,
-                Follow2.user_id.notin_(following_list),
-            )
-            .group_by(Follow2.user_id)
+            .filter(edges.c.user_id != agent_id, edges.c.user_id.notin_(following_list))
+            .group_by(edges.c.user_id)
             .subquery()
         )
 
@@ -167,18 +147,15 @@ def recommend_jaccard(
         agent_following_count = len(following_ids)
 
         # For each candidate, get their following count
-        Follow3 = aliased(Follow)
+        theirs = current_follows(Follow.follower_id.in_(select(common_query.c.candidate_id)))
         union_query = (
             session.query(
                 common_query.c.candidate_id,
                 common_query.c.common_count,
-                func.count(Follow3.user_id).label("candidate_following_count"),
+                func.count(theirs.c.user_id).label("candidate_following_count"),
             )
             .select_from(common_query)
-            .outerjoin(
-                Follow3,
-                (common_query.c.candidate_id == Follow3.follower_id) & (Follow3.action == "follow"),
-            )
+            .outerjoin(theirs, common_query.c.candidate_id == theirs.c.follower_id)
             .group_by(common_query.c.candidate_id, common_query.c.common_count)
             .subquery()
         )
@@ -250,23 +227,12 @@ def recommend_adamic_adar(
             return recommend_random_follows(session, agent_id, following_ids, n_neighbors)
 
         # Step 1: Get common neighbors (friend-of-friend) candidates
-        Follow1 = aliased(Follow)
-        Follow2 = aliased(Follow)
-
         following_list = list(following_ids)
+        edges = current_follows(Follow.follower_id.in_(following_list))
 
-        common_neighbors_query = (
-            session.query(Follow2.user_id, Follow2.follower_id.label("common_neighbor"))
-            .select_from(Follow1)
-            .join(Follow2, Follow1.user_id == Follow2.follower_id)
-            .filter(
-                Follow1.follower_id == agent_id,
-                Follow1.action == "follow",
-                Follow2.action == "follow",
-                Follow2.user_id != agent_id,
-                Follow2.user_id.notin_(following_list),
-            )
-        )
+        common_neighbors_query = session.query(
+            edges.c.user_id, edges.c.follower_id.label("common_neighbor")
+        ).filter(edges.c.user_id != agent_id, edges.c.user_id.notin_(following_list))
 
         result = common_neighbors_query.all()
 
@@ -289,11 +255,10 @@ def recommend_adamic_adar(
             common_neighbor_ids.update(neighbors)
 
         # Query to get degree for each common neighbor
-        degree_query = (
-            session.query(Follow.follower_id, func.count().label("out_degree"))
-            .filter(Follow.follower_id.in_(common_neighbor_ids), Follow.action == "follow")
-            .group_by(Follow.follower_id)
-        )
+        theirs = current_follows(Follow.follower_id.in_(common_neighbor_ids))
+        degree_query = session.query(
+            theirs.c.follower_id, func.count().label("out_degree")
+        ).group_by(theirs.c.follower_id)
 
         # Build degree map
         neighbor_degrees = {row[0]: row[1] for row in degree_query.all()}
@@ -355,6 +320,9 @@ def recommend_preferential_attachment(
         # Prefer users with many followers (popularity-based)
         following_list = list(following_ids) if following_ids else [agent_id]
 
+        # Undone follows only lower a count, so the true top is within this many more rows
+        undone = undone_follow_rows(session)
+
         popular_users_query = (
             session.query(Follow.user_id, func.count().label("follower_count"))
             .filter(
@@ -364,10 +332,16 @@ def recommend_preferential_attachment(
             )
             .group_by(Follow.user_id)
             .order_by(desc("follower_count"))
-            .limit(n_neighbors)
+            .limit(n_neighbors + len(undone))
         )
 
-        suggestions = [row[0] for row in popular_users_query.all()]
+        counts = [
+            (row[0], row[1] - undone.get(row[0], 0) if undone else 0)
+            for row in popular_users_query.all()
+        ]
+        if undone:
+            counts = sorted((c for c in counts if c[1] > 0), key=lambda c: c[1], reverse=True)
+        suggestions = [user for user, _ in counts[:n_neighbors]]
 
         # Fill with random if needed
         if len(suggestions) < n_neighbors:
@@ -487,23 +461,12 @@ def recommend_resource_allocation(
             return recommend_random_follows(session, agent_id, following_ids, n_neighbors)
 
         # Step 1: Get common neighbors (friend-of-friend) candidates
-        Follow1 = aliased(Follow)
-        Follow2 = aliased(Follow)
-
         following_list = list(following_ids)
+        edges = current_follows(Follow.follower_id.in_(following_list))
 
-        common_neighbors_query = (
-            session.query(Follow2.user_id, Follow2.follower_id.label("common_neighbor"))
-            .select_from(Follow1)
-            .join(Follow2, Follow1.user_id == Follow2.follower_id)
-            .filter(
-                Follow1.follower_id == agent_id,
-                Follow1.action == "follow",
-                Follow2.action == "follow",
-                Follow2.user_id != agent_id,
-                Follow2.user_id.notin_(following_list),
-            )
-        )
+        common_neighbors_query = session.query(
+            edges.c.user_id, edges.c.follower_id.label("common_neighbor")
+        ).filter(edges.c.user_id != agent_id, edges.c.user_id.notin_(following_list))
 
         result = common_neighbors_query.all()
 
@@ -524,11 +487,10 @@ def recommend_resource_allocation(
             common_neighbor_ids.update(neighbors)
 
         # Query to get degree for each common neighbor
-        degree_query = (
-            session.query(Follow.follower_id, func.count().label("out_degree"))
-            .filter(Follow.follower_id.in_(common_neighbor_ids), Follow.action == "follow")
-            .group_by(Follow.follower_id)
-        )
+        theirs = current_follows(Follow.follower_id.in_(common_neighbor_ids))
+        degree_query = session.query(
+            theirs.c.follower_id, func.count().label("out_degree")
+        ).group_by(theirs.c.follower_id)
 
         # Build degree map
         neighbor_degrees = {row[0]: row[1] for row in degree_query.all()}
@@ -814,11 +776,8 @@ def recommend_random_walk_with_restart(
                     continue
 
                 # Get neighbors of current node (users they follow)
-                neighbors = (
-                    session.query(Follow.user_id)
-                    .filter(Follow.follower_id == current_node, Follow.action == "follow")
-                    .all()
-                )
+                edges = current_follows(Follow.follower_id == current_node)
+                neighbors = session.query(edges.c.user_id).all()
 
                 if not neighbors:
                     # Dead end, restart
@@ -978,19 +937,14 @@ def recommend_two_hop_ego_sampling(
 
         # Step 2: Get 2-hop neighbors (users that 1-hop neighbors follow)
         # Exclude agent and users already following
-        Follow1 = aliased(Follow)
         two_hop_candidates = {}  # Map 2-hop user -> list of 1-hop neighbors connecting them
 
         for one_hop_user in sampled_one_hop:
             # Get users that this 1-hop neighbor follows
+            edges = current_follows(Follow.follower_id == one_hop_user)
             two_hop_query = (
-                session.query(Follow1.user_id)
-                .filter(
-                    Follow1.follower_id == one_hop_user,
-                    Follow1.action == "follow",
-                    Follow1.user_id != agent_id,
-                    Follow1.user_id.notin_(following_list),
-                )
+                session.query(edges.c.user_id)
+                .filter(edges.c.user_id != agent_id, edges.c.user_id.notin_(following_list))
                 .limit(k_two_hop)
             )
 
