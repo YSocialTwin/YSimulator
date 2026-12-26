@@ -75,6 +75,26 @@ from .base_repository import (
 TOPIC_SORT_LIMIT = 2000
 
 
+def _latest_opinion(session: Session, agent_id: str, topic_id: str):
+    """
+    The opinion of the agent on the topic from the latest simulated round.
+
+    Round ids are random, so the order is the one of their day and hour. Rows without a round
+    are the oldest. Two rows of the same round have no order: the id only makes it stable.
+    """
+    return (
+        session.query(Agent_Opinion)
+        .outerjoin(Round, Agent_Opinion.tid == Round.id)
+        .filter(Agent_Opinion.agent_id == agent_id, Agent_Opinion.topic_id == topic_id)
+        .order_by(
+            Round.day.desc().nulls_last(),
+            Round.hour.desc().nulls_last(),
+            Agent_Opinion.id.desc(),
+        )
+        .first()
+    )
+
+
 class SQLUserRepository(UserRepository):
     """SQLAlchemy implementation of UserRepository."""
 
@@ -1608,12 +1628,7 @@ class SQLInterestRepository(InterestRepository):
 
             session = Session(self.engine)
             try:
-                latest_opinion = (
-                    session.query(Agent_Opinion)
-                    .filter_by(agent_id=agent_id, topic_id=topic_id)
-                    .order_by(Agent_Opinion.tid.desc(), Agent_Opinion.id.desc())
-                    .first()
-                )
+                latest_opinion = _latest_opinion(session, agent_id, topic_id)
                 effective_stubborn = bool(stubborn) or bool(
                     latest_opinion.stubborn if latest_opinion is not None else False
                 )
@@ -1752,11 +1767,8 @@ class SQLInterestRepository(InterestRepository):
                     for entry in batch:
                         if "id" not in entry or not entry["id"]:
                             entry["id"] = str(uuid.uuid4())
-                        latest_opinion = (
-                            session.query(Agent_Opinion)
-                            .filter_by(agent_id=entry["agent_id"], topic_id=entry["topic_id"])
-                            .order_by(Agent_Opinion.tid.desc(), Agent_Opinion.id.desc())
-                            .first()
+                        latest_opinion = _latest_opinion(
+                            session, entry["agent_id"], entry["topic_id"]
                         )
                         entry["stubborn"] = bool(entry.get("stubborn", False)) or bool(
                             latest_opinion.stubborn if latest_opinion is not None else False
@@ -1790,14 +1802,7 @@ class SQLInterestRepository(InterestRepository):
         try:
             session = Session(self.engine)
             try:
-                opinion = (
-                    session.query(Agent_Opinion)
-                    .filter_by(agent_id=agent_id, topic_id=topic_id)
-                    .order_by(
-                        Agent_Opinion.tid.desc(), Agent_Opinion.id.desc()
-                    )  # Order by round then id for insertion order
-                    .first()
-                )
+                opinion = _latest_opinion(session, agent_id, topic_id)
                 if not opinion:
                     return None
                 return opinion.opinion

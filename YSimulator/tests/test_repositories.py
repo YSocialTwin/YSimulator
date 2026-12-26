@@ -382,7 +382,7 @@ class TestSQLInterestRepository:
     def test_add_agent_opinion(self, repository, mock_engine):
         """Test adding an agent opinion."""
         mock_session = Mock(spec=Session)
-        mock_session.query().filter_by().order_by().first.return_value = None
+        mock_session.query().outerjoin().filter().order_by().first.return_value = None
 
         with patch(
             "YSimulator.YServer.repositories.sql_repository.Session", return_value=mock_session
@@ -401,7 +401,7 @@ class TestSQLInterestRepository:
         latest.opinion = 0.3
 
         mock_session = Mock(spec=Session)
-        mock_session.query().filter_by().order_by().first.return_value = latest
+        mock_session.query().outerjoin().filter().order_by().first.return_value = latest
 
         with patch(
             "YSimulator.YServer.repositories.sql_repository.Session", return_value=mock_session

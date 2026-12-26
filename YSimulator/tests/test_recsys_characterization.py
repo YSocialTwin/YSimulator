@@ -5,10 +5,13 @@ The expected answers are computed in Python from the same data (``recsys_fixture
 a rewrite of a query is checked on its results and not on the calls it makes.
 """
 
+import uuid
+
 import pytest
 from sqlalchemy.orm import Session
 
 from YSimulator.tests.recsys_fixture import World
+from YSimulator.YServer.classes.models import Interest, Round
 from YSimulator.YServer.recsys import content_recsys_db as feeds
 from YSimulator.YServer.repositories.sql_repository import SQLInterestRepository, SQLPostRepository
 
@@ -170,8 +173,8 @@ def test_latest_agent_opinion(world):
     for agent in agents(world):
         for topic in world.topics:
             rows = [o for o in world.opinions if o[1] == agent and o[3] == topic]
-            # Today: "latest" is the highest (round id, row id) (see the plan, B1).
-            expected = max(rows, key=lambda o: (o[2], o[0]))[4] if rows else None
+            # Latest by day and hour of the round; rows of the same round by their id.
+            expected = max(rows, key=lambda o: (world.rounds[o[2]], o[0]))[4] if rows else None
             assert repo.get_latest_agent_opinion(agent, topic) == expected
 
 
@@ -186,3 +189,18 @@ def test_empty_database(tmp_path):
         assert feeds.recommend_common_interests(s, agent, 0, 0, 5, 0.6) == ([], True)
         assert feeds.recommend_common_user_interests(s, agent, 0, 0, 5, 0.6) == ([], True)
     assert SQLPostRepository(empty.engine).search_posts_by_topic(empty.topics[0], agent) == []
+
+
+def test_latest_opinion_follows_the_clock_not_the_round_ids(tmp_path):
+    empty = World(tmp_path / "clock.db", empty=True)
+    agent = empty.users[0]
+    with Session(empty.engine) as session:
+        topic = str(uuid.uuid4())
+        session.add(Interest(iid=topic, interest="clock"))
+        session.add_all([Round(id="f" * 36, day=100, hour=0), Round(id="0" * 36, day=101, hour=0)])
+        session.commit()
+    repo = SQLInterestRepository(empty.engine)
+    assert repo.add_agent_opinion(agent, "f" * 36, topic, 0.1)
+    assert repo.add_agent_opinion(agent, "0" * 36, topic, 0.9)
+
+    assert repo.get_latest_agent_opinion(agent, topic) == 0.9
