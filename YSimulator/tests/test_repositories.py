@@ -261,21 +261,16 @@ class TestSQLPostRepository:
 
     def test_increment_post_reaction_count(self, repository, mock_engine):
         """Test incrementing post reaction count."""
-        post_id = "post1"
-
-        mock_post = Mock()
-        mock_post.reaction_count = 5  # Model uses reaction_count not num_reactions
-
         mock_session = Mock(spec=Session)
-        mock_session.query().filter_by().first.return_value = mock_post
+        mock_session.execute.return_value.rowcount = 1
 
         with patch(
             "YSimulator.YServer.repositories.sql_repository.Session", return_value=mock_session
         ):
-            result = repository.increment_post_reaction_count(post_id)
+            result = repository.increment_post_reaction_count("post1")
 
         assert result is True
-        assert mock_post.reaction_count == 6
+        mock_session.execute.assert_called_once()
         mock_session.commit.assert_called_once()
         mock_session.close.assert_called_once()
 

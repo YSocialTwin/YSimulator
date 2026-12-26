@@ -30,7 +30,7 @@ import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from sqlalchemy import func
+from sqlalchemy import func, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -286,13 +286,19 @@ class SQLUserRepository(UserRepository):
         try:
             session = Session(self.engine)
             try:
-                user = session.query(User_mgmt).filter_by(id=agent_id).first()
-                if not user:
-                    return False
-
-                user.last_active_day = day
-                session.commit()
-                return True
+                # One statement, writing only when the day changes
+                changed = session.execute(
+                    update(User_mgmt)
+                    .where(
+                        User_mgmt.id == agent_id,
+                        User_mgmt.last_active_day.is_(None) | (User_mgmt.last_active_day != day),
+                    )
+                    .values(last_active_day=day)
+                ).rowcount
+                if changed:
+                    session.commit()
+                    return True
+                return session.query(User_mgmt.id).filter_by(id=agent_id).first() is not None
             finally:
                 session.close()
         except Exception as e:
@@ -597,14 +603,13 @@ class SQLPostRepository(PostRepository):
         try:
             session = Session(self.engine)
             try:
-                post = session.query(Post).filter_by(id=post_id).first()
-                if not post:
+                found = session.execute(
+                    update(Post)
+                    .where(Post.id == post_id)
+                    .values(reaction_count=func.coalesce(Post.reaction_count, 0) + 1)
+                ).rowcount
+                if not found:
                     return False
-
-                if post.reaction_count is None:  # Model uses reaction_count
-                    post.reaction_count = 1
-                else:
-                    post.reaction_count += 1
 
                 session.commit()
                 return True
