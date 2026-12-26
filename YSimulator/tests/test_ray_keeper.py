@@ -18,11 +18,12 @@ from YSimulator import ray_security as rs
 
 pytest.importorskip("ray")
 
-pytestmark = pytest.mark.skipif(not rs.keeper_supported(), reason="no cluster keeper on this platform")
+pytestmark = pytest.mark.skipif(
+    not rs.keeper_supported(), reason="no cluster keeper on this platform"
+)
 
 # an actor class in a module of the experiment, which the keeper cannot import (as the runtimes' LLM services)
-SERVICE = textwrap.dedent(
-    """
+SERVICE = textwrap.dedent("""
     import ray
 
     @ray.remote(num_cpus=0)
@@ -32,11 +33,9 @@ SERVICE = textwrap.dedent(
 
         def value(self):
             return self.tag
-    """
-)
+    """)
 
-SERVER = textwrap.dedent(
-    """
+SERVER = textwrap.dedent("""
     import json, sys
     from YSimulator import ray_security as rs
 
@@ -65,8 +64,7 @@ SERVER = textwrap.dedent(
             answer(tag=ray.get(Service.remote("work").value.remote(), timeout=30))
         elif command == "namespaces":
             answer(namespaces=sorted(e["namespace"] for e in ray.util.list_named_actors(all_namespaces=True)))
-    """
-)
+    """)
 
 
 class Server:
@@ -75,7 +73,10 @@ class Server:
         script.write_text(SERVER, encoding="utf-8")
         (folder / "experiment_service.py").write_text(SERVICE, encoding="utf-8")
         root = str(Path(rs.__file__).resolve().parents[1])
-        env = dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, [root, os.environ.get("PYTHONPATH")])))
+        env = dict(
+            os.environ,
+            PYTHONPATH=os.pathsep.join(filter(None, [root, os.environ.get("PYTHONPATH")])),
+        )
         self.process = subprocess.Popen(
             [sys.executable, str(script), namespace, tag],
             stdin=subprocess.PIPE,
@@ -117,7 +118,13 @@ def _wait(condition, seconds: float = 40.0) -> bool:
 
 @pytest.fixture
 def servers(monkeypatch, tmp_path):
-    for key in (rs.MODE_ENV, rs.LOOPBACK_ENV, rs.AUTH_MODE_ENV, rs.AUTH_TOKEN_ENV, rs.AUTH_TOKEN_PATH_ENV):
+    for key in (
+        rs.MODE_ENV,
+        rs.LOOPBACK_ENV,
+        rs.AUTH_MODE_ENV,
+        rs.AUTH_TOKEN_ENV,
+        rs.AUTH_TOKEN_PATH_ENV,
+    ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.delenv("RAY_ADDRESS", raising=False)
     monkeypatch.delenv(rs.KEEPER_ENV, raising=False)
