@@ -97,3 +97,48 @@ def test_failing_chunk_uses_the_fallback_only_for_its_requests(monkeypatch):
     processor = _processor(_Actor(log, 0), log, fail=[3])
     out = _run(processor, list(range(6)), max_chunk_size=2, fallback=list)
     assert out == ["r0", "r1", [], [], "r4", "r5"]
+
+
+def test_batched_secondary_follow_sends_the_prompts_of_the_single_calls():
+    """Same prompts and same decisions, in one generate call."""
+    from types import SimpleNamespace
+
+    from YSimulator.YClient.LLM_interactions.remote_batch_service import _VLLMServiceBase
+
+    calls = []
+
+    def generate(prompts, params):
+        calls.append(list(prompts))
+        return [
+            SimpleNamespace(outputs=[SimpleNamespace(text="UNFOLLOW" if "bob" in p else "FOLLOW")])
+            for p in prompts
+        ]
+
+    service = _VLLMServiceBase.__new__(_VLLMServiceBase)
+    service.llm = SimpleNamespace(generate=generate)
+    service.sampling_params = None
+    service.prompts_config = {
+        "decide_secondary_follow": {
+            "system_template": "{persona}",
+            "user_template": "{author_username}: {post_content}",
+        }
+    }
+    service._build_persona = lambda cluster_id, attrs=None: f"persona{cluster_id}"
+    service._format_prompt = lambda system, user: f"{system}|{user}"
+
+    requests = [
+        {
+            "cluster_id": i,
+            "post_content": "hello",
+            "is_currently_following": False,
+            "agent_attrs": None,
+            "author_username": name,
+        }
+        for i, name in enumerate(["alice", "bob"])
+    ]
+    single = [service.generate_secondary_follow_decision(**r) for r in requests]
+    single_prompts = [c[0] for c in calls]
+    calls.clear()
+
+    assert service.generate_secondary_follow_decision_batch(requests) == single
+    assert calls == [single_prompts]

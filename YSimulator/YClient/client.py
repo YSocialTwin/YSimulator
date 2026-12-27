@@ -551,6 +551,7 @@ class SimulationClient:
             probability_of_secondary_follow=self.probability_of_secondary_follow,
             probability_of_follow_back=self.probability_of_follow_back,
             agent_attrs_lookup=self._follow_prompt_attrs,
+            batch_processor=self._batch_processor,
         )
 
         # Initialize Simulator

@@ -40,6 +40,7 @@ class SecondaryFollowProcessor:
         probability_of_secondary_follow: float,
         probability_of_follow_back: float = 0.0,
         agent_attrs_lookup=None,
+        batch_processor=None,
     ):
         """
         Initialize the SecondaryFollowProcessor.
@@ -59,6 +60,8 @@ class SecondaryFollowProcessor:
         self.probability_of_follow_back = probability_of_follow_back
         # agent_id -> attributes for the persona of the follow prompt
         self.agent_attrs_lookup = agent_attrs_lookup
+        # Batch backends answer the follow prompts together (see _resolve_follow_batch)
+        self.batch_processor = batch_processor
 
     def process_secondary_follows(
         self,
@@ -90,6 +93,7 @@ class SecondaryFollowProcessor:
         pending_secondary_follow_llm = (
             []
         )  # List of (agent_id, cluster_id, author_id, is_following, future)
+        batched = self.batch_processor is not None and self.batch_processor._is_vllm_backend()
 
         for agent_id, cluster_id, author_id, post_content, is_llm_agent in all_candidates:
             # Skip if author is self
@@ -108,16 +112,26 @@ class SecondaryFollowProcessor:
             if is_llm_agent:
                 # LLM-based: Ask LLM whether to follow/unfollow based on post content
                 author = ray.get(self.server.get_user.remote(author_id, client_id=self.client_id))
-                future = self.llm_manager.generate_secondary_follow_decision(
-                    cluster_id,
-                    post_content,
-                    is_following,
-                    agent_id,
-                    agent_attrs=(
+                request = {
+                    "cluster_id": cluster_id,
+                    "post_content": post_content,
+                    "is_currently_following": is_following,
+                    "agent_attrs": (
                         self.agent_attrs_lookup(agent_id) if self.agent_attrs_lookup else None
                     ),
-                    author_username=(author or {}).get("username"),
-                )
+                    "author_username": (author or {}).get("username"),
+                }
+                if batched:
+                    future = request  # sent in chunks after the loop
+                else:
+                    future = self.llm_manager.generate_secondary_follow_decision(
+                        cluster_id,
+                        post_content,
+                        is_following,
+                        agent_id,
+                        agent_attrs=request["agent_attrs"],
+                        author_username=request["author_username"],
+                    )
                 pending_secondary_follow_llm.append(
                     (agent_id, cluster_id, author_id, is_following, future)
                 )
@@ -138,7 +152,7 @@ class SecondaryFollowProcessor:
 
         if pending_secondary_follow_llm:
             futures = [item[4] for item in pending_secondary_follow_llm]
-            results = ray.get(futures)
+            results = self._resolve_follow_batch(futures) if batched else ray.get(futures)
             for idx, decision in enumerate(results):
                 agent_id, cluster_id, author_id, is_following, _ = pending_secondary_follow_llm[idx]
                 normalized_decision = str(decision or "").strip().lower()
@@ -150,6 +164,19 @@ class SecondaryFollowProcessor:
                     actions.append(
                         ActionDTO(agent_id, cluster_id, "UNFOLLOW", target_user_id=author_id)
                     )
+
+    def _resolve_follow_batch(self, requests: List[dict]) -> List[str]:
+        processor = self.batch_processor
+        return processor._resolve_vllm_request_batches(
+            batch_requests=requests,
+            batch_call_fn=lambda chunk: processor._get_llm_actor().generate_secondary_follow_decision_batch.remote(
+                chunk
+            ),
+            single_call_fn=None,
+            error_message="vLLM batch secondary follow decision",
+            timeout_seconds=60.0,
+            fallback=lambda: "no_change",
+        )
 
     def process_reciprocal_follows(self, actions: List[ActionDTO], agent_profiles: list) -> None:
         """

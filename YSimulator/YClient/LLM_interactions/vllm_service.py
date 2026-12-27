@@ -2085,18 +2085,60 @@ class VLLMService:
             post_content=post_content,
             author_username=author_username or "unknown",
         )
+        return self._parse_secondary_follow(answer)
+
+    @staticmethod
+    def _parse_secondary_follow(answer: str) -> str:
         if protocol_tokens.has_token(answer, "UNFOLLOW"):
             return "unfollow"
         if protocol_tokens.has_token(answer, "FOLLOW"):
             return "follow"
         return "no_change"
 
+    def generate_secondary_follow_decision_batch(
+        self, requests: List[Dict[str, Any]]
+    ) -> List[str]:
+        """
+        ``generate_secondary_follow_decision`` for several requests, in their order, with the same
+        prompts. Each request holds the arguments of the single call.
+        """
+        template = self.prompts_config.get("decide_secondary_follow", {})
+        if not template.get("user_template"):
+            return [self.generate_secondary_follow_decision(**request) for request in requests]
+
+        results = ["no_change"] * len(requests)
+        prompts, positions = [], []
+        for position, request in enumerate(requests):
+            try:
+                prompts.append(
+                    self._follow_prompt(
+                        template,
+                        persona=self._build_persona(
+                            request["cluster_id"], request.get("agent_attrs")
+                        ),
+                        post_content=request["post_content"],
+                        author_username=request.get("author_username") or "unknown",
+                    )
+                )
+                positions.append(position)
+            except Exception as exc:
+                logger.warning(f"follow decision failed: {exc}")
+
+        if prompts:
+            outputs = self.llm.generate(prompts, self.sampling_params)
+            for position, output in zip(positions, outputs):
+                results[position] = self._parse_secondary_follow(output.outputs[0].text.strip())
+        return results
+
+    def _follow_prompt(self, template: dict, **values) -> str:
+        system_msg = (template.get("system_template") or "").format(**values)
+        user_msg = template["user_template"].format(**values)
+        return self._format_prompt(system_msg, user_msg)
+
     def _ask_follow_prompt(self, template: dict, **values) -> str:
         """The answer of the model to a follow prompt, "" when it cannot be asked."""
         try:
-            system_msg = (template.get("system_template") or "").format(**values)
-            user_msg = template["user_template"].format(**values)
-            prompt = self._format_prompt(system_msg, user_msg)
+            prompt = self._follow_prompt(template, **values)
             outputs = self.llm.generate([prompt], self.sampling_params)
             return outputs[0].outputs[0].text.strip()
         except Exception as exc:
