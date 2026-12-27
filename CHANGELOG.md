@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- With more than one LLM actor the sequential path recorded no emotions (the pool has no `extract_emotions`); one of its actors is now asked.
 - The participant pages count likes and dislikes whatever their case, so the reactions of the agents (stored as LIKE) are shown.
 - A reaction of an agent raised the reaction count of its post by two; it now raises it by one, like a comment. Comments of human accounts now count too. Counts already stored are not recomputed.
 - A reaction of a human account raises the reaction count of the post, as an agent's does, so it weighs in the popularity feeds.

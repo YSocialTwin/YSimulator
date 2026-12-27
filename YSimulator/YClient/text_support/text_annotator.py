@@ -84,13 +84,18 @@ def annotate_text(
         try:
             import ray
 
+            from YSimulator.YClient.llm_utils.llm_manager import _get_llm_actor_for_manager
+
+            # A pool of actors has no extract_emotions of its own: pick one of its actors.
+            llm_actor = _get_llm_actor_for_manager(llm_handle, text)
+
             if defer_emotions:
                 # For vLLM batching: return future instead of blocking
                 # Caller will batch resolve all emotion futures together
-                annotations["emotions"] = llm_handle.extract_emotions.remote(text)
+                annotations["emotions"] = llm_actor.extract_emotions.remote(text)
             else:
                 # Standard path (Ollama): block and get result immediately
-                emotions = ray.get(llm_handle.extract_emotions.remote(text))
+                emotions = ray.get(llm_actor.extract_emotions.remote(text))
                 annotations["emotions"] = emotions if emotions else []
         except Exception:
             # If emotion extraction fails, return empty list or None
