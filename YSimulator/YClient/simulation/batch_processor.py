@@ -463,6 +463,7 @@ class BatchProcessor:
                 perspective_api_key=self.perspective_api_key,
                 enable_emotions=self.enable_emotions,
                 llm_handle=self.llm,
+                defer_emotions=True,
             )
             action.annotations = annotations
             self.logger.info(
@@ -470,6 +471,8 @@ class BatchProcessor:
             )
 
             actions.append(action)
+
+        self._resolve_deferred_emotions(actions)
 
     def _gather_posts_with_vllm_batch(
         self,
@@ -880,6 +883,51 @@ class BatchProcessor:
                     texts[i] = text
         return texts
 
+    def _request_share_commentaries(self, pending, future_to_index, results) -> Dict[int, Tuple]:
+        """{result position: (post, future)} for the decisions that are a plain SHARE."""
+        requests = {}
+        for result_idx, decision in enumerate(results):
+            if not decision or decision.upper() != "SHARE":
+                continue
+            item = pending[future_to_index[result_idx]]
+            a_id, cid, target = item[0], item[1], item[2]
+            post_data = server_reads.get_post(self.server, target, client_id=self.client_id)
+            post_content = post_data.get("tweet", "") if post_data else ""
+            author_id = post_data.get("user_id") if post_data else None
+
+            author_name = "Someone"
+            if author_id:
+                author_user = ray.get(
+                    self.server.get_user.remote(author_id, client_id=self.client_id)
+                )
+                if author_user:
+                    author_name = author_user.get("username", "Someone")
+
+            future = None
+            try:
+                future = self._get_llm_actor(a_id).generate_share_commentary.remote(
+                    cid, post_content, {"name": f"Agent_{a_id}"}, author_name
+                )
+            except Exception as e:
+                self.logger.warning(f"Could not request the share commentary for {a_id}: {e}")
+            requests[result_idx] = (post_data, future)
+        return requests
+
+    def _resolve_deferred_emotions(self, actions: List[ActionDTO]) -> None:
+        """Wait for the emotion requests left pending by annotate_text(defer_emotions=True)."""
+        for action in actions:
+            annotations = getattr(action, "annotations", None)
+            if not isinstance(annotations, dict):
+                continue
+            pending = annotations.get("emotions")
+            if pending is None or isinstance(pending, (list, tuple, dict, str)):
+                continue
+            try:
+                annotations["emotions"] = ray.get(pending) or []
+            except Exception as e:
+                self.logger.warning(f"Emotion extraction failed: {e}")
+                annotations["emotions"] = []
+
     def _gather_reactions_standard(
         self,
         pending_llm_reactions: List[Tuple],
@@ -931,6 +979,10 @@ class BatchProcessor:
 
         # A search decision only names the action: write the text of the comments and shares
         results, shared_searches = self._write_search_texts(
+            pending_llm_reactions, future_to_index, results
+        )
+
+        share_requests = self._request_share_commentaries(
             pending_llm_reactions, future_to_index, results
         )
 
@@ -1019,6 +1071,7 @@ class BatchProcessor:
                     perspective_api_key=self.perspective_api_key,
                     enable_emotions=self.enable_emotions,
                     llm_handle=self.llm,
+                    defer_emotions=True,
                 )
                 self.logger.info(
                     f"LLM {determined_action_type}annotated for agent {a_id}: has_sentiment={bool( annotations.get('sentiment'))}, has_toxicity={bool( annotations.get('toxicity'))}, has_emotions={bool( annotations.get('emotions'))}, hashtags={len( annotations.get( 'hashtags', []))}, mentions={len( annotations.get( 'mentions', []))}"
@@ -1062,34 +1115,11 @@ class BatchProcessor:
 
                 # Special handling for SHARE - generate share commentary
                 if res_act.upper() == "SHARE":
-                    # Get post data for context and opinion updates
-                    post_data = server_reads.get_post(self.server, target, client_id=self.client_id)
-
-                    # Generate LLM commentary for the share (synchronous call since we're in gather phase)
-                    post_content = post_data.get("tweet", "") if post_data else ""
-                    author_id = post_data.get("user_id") if post_data else None
-
-                    # Get author username for context
-                    author_name = "Someone"
-                    if author_id:
-                        author_user = ray.get(
-                            self.server.get_user.remote(author_id, client_id=self.client_id)
-                        )
-                        if author_user:
-                            author_name = author_user.get("username", "Someone")
-
-                    # Build agent attributes for persona-based commentary
-                    agent_attrs = {"name": f"Agent_{a_id}"}
-
-                    # Call LLM to generate share commentary synchronously
+                    post_data, share_future = share_requests[result_idx]
                     try:
-                        llm_actor = self._get_llm_actor()
-                        share_content = ray.get(
-                            llm_actor.generate_share_commentary.remote(
-                                cid, post_content, agent_attrs, author_name
-                            )
-                        )
-                        share_content = self._strip_invalid_mentions(share_content)
+                        if share_future is None:
+                            raise RuntimeError("the request could not be sent")
+                        share_content = self._strip_invalid_mentions(ray.get(share_future))
                     except Exception as e:
                         # Fallback to generic content if LLM call fails
                         self.logger.warning(
@@ -1149,6 +1179,7 @@ class BatchProcessor:
                     },
                 )
 
+        self._resolve_deferred_emotions(actions)
         return secondary_follow_candidates
 
     def _gather_reactions_with_vllm_batch(
