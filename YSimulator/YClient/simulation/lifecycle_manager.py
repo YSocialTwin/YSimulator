@@ -10,9 +10,11 @@ This module handles agent lifecycle management including:
 Extracted from client.py as part of Phase 2 refactoring.
 """
 
+import copy
 import logging
 import random
 import uuid
+from dataclasses import replace
 from typing import Dict, List, Set
 
 import ray
@@ -211,6 +213,11 @@ class LifecycleManager:
                 self.logger.info("No new agent slots available")
                 return 0
 
+            # Pages are not templates for people
+            templates = [a for a in non_churned_agents if not a.is_page]
+            if not templates:
+                return 0
+
             # Roll probability for each slot
             new_agents = []
             fake = Faker()
@@ -219,7 +226,7 @@ class LifecycleManager:
             for _ in range(num_slots):
                 if random.random() < self.probability_new_agents:
                     # Select random template
-                    template = random.choice(non_churned_agents)
+                    template = random.choice(templates)
 
                     # Generate name based on template gender
                     gender = getattr(template, "gender", "male")
@@ -241,23 +248,14 @@ class LifecycleManager:
                         name_part = name.replace(" ", "_")[:20]
                         username = f"{name_part}_{str(uuid.uuid4())[:8]}"
 
-                    # Create new agent from template
-                    new_agent = AgentProfile(
+                    # The new agent has all the attributes of the template and an identity of its own
+                    new_agent = replace(
+                        copy.deepcopy(template),
                         id=str(uuid.uuid4()),
                         username=username,
+                        email=f"{username}@simulation.local" if template.email else "",
                         joined_on=current_round_id,
                         left_on=None,
-                        # Copy attributes from template
-                        gender=getattr(template, "gender", "male"),
-                        archetype=template.archetype,
-                        llm=template.llm,
-                        round_actions=template.round_actions,
-                        daily_activity_level=getattr(template, "daily_activity_level", 1),
-                        activity_profile=getattr(template, "activity_profile", "Always On"),
-                        recsys_type=getattr(template, "recsys_type", "random"),
-                        frecsys_type=getattr(template, "frecsys_type", "random"),
-                        # Additional attributes
-                        leaning=getattr(template, "leaning", "neutral"),
                     )
 
                     new_agents.append(new_agent)

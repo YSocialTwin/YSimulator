@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from YSimulator.YClient.agent_management.population_file import agent_to_dict, write_json
 from YSimulator.YClient.classes.ray_models import AgentProfile
 
 
@@ -203,8 +204,7 @@ class PopulationLoader:
                         agent["interests"] = [interests_data["topics"], interests_data["counts"]]
 
             # Write updated data back
-            with open(agent_config_file, "w") as f:
-                json.dump(agent_data, f, indent=2)
+            write_json(agent_config_file, agent_data)
 
             self.logger.info(
                 f"Updated {agent_config_file.name}with interests for {len(updated_interests)}agents"
@@ -235,35 +235,7 @@ class PopulationLoader:
                 agent_data = json.load(f)
 
             # Create agent dict
-            agent_dict = {
-                "id": agent.id,
-                "username": agent.username,
-                "email": agent.email,
-                "password": agent.password,
-                "leaning": agent.leaning,
-                "user_type": agent.user_type,
-                "age": agent.age,
-                "oe": agent.oe,
-                "co": agent.co,
-                "ex": agent.ex,
-                "ag": agent.ag,
-                "ne": agent.ne,
-                "language": agent.language,
-                "education_level": agent.education_level,
-                "joined_on": agent.joined_on,
-                "gender": agent.gender,
-                "nationality": agent.nationality,
-                "profession": agent.profession,
-                "activity_profile": agent.activity_profile,
-                "archetype": agent.archetype,
-                "cover_image": agent.cover_image,
-                "cluster": agent.cluster,
-                "llm": agent.llm,
-                "toxicity": agent.toxicity,
-                "daily_activity_level": agent.daily_activity_level,
-                "round_actions": agent.round_actions,
-                "is_page": agent.is_page,
-            }
+            agent_dict = agent_to_dict(agent)
 
             # Add to agents list
             if "agents" not in agent_data:
@@ -271,8 +243,7 @@ class PopulationLoader:
             agent_data["agents"].append(agent_dict)
 
             # Write updated data back
-            with open(agent_config_file, "w") as f:
-                json.dump(agent_data, f, indent=2)
+            write_json(agent_config_file, agent_data)
 
             self.logger.info(f"Added agent {agent.username} to {agent_config_file.name}")
 

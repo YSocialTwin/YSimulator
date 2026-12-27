@@ -373,8 +373,11 @@ class SQLUserRepository(UserRepository):
             try:
                 cutoff_day = current_day - inactivity_threshold
 
+                # An agent that already left is not inactive: it would churn a second time
                 users = (
-                    session.query(User_mgmt).filter(User_mgmt.last_active_day < cutoff_day).all()
+                    session.query(User_mgmt)
+                    .filter(User_mgmt.last_active_day < cutoff_day, User_mgmt.left_on.is_(None))
+                    .all()
                 )
                 return [user.id for user in users]
             finally:

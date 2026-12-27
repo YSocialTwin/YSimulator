@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - LLM: reciprocal follow decisions in sequential mode never called the model; single requests to a
   local vLLM failed in the prompt logger; comment and share texts after a search were dropped in
   batch mode; the GPU selection was never logged.
+- New agents got only a few attributes of their template (no age, personality, language, interests,
+  opinions...); the population file did not keep the recommender types and interests of an added
+  agent; agents that had already left could churn again, overwriting when they left. The population
+  file is now replaced in one step.
 - The recommender systems now treat `LOVE` and `LAUGH` as likes, not only `LIKE`. This changes the feeds of runs in which agents use those reactions.
 - HPC frontend: threads and notifications show the reactions of the agents as likes (`LIKE`, `LOVE`, `LAUGH`) or dislikes (`ANGRY`, `SAD`). The stored data is unchanged.
 - With the example prompts, image commentaries, news commentaries without batching and vLLM reads without batching no longer fail on a missing placeholder.
