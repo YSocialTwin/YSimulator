@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- HPC frontend: threads and notifications show the reactions of the agents as likes (`LIKE`, `LOVE`, `LAUGH`) or dislikes (`ANGRY`, `SAD`). The stored data is unchanged.
 - With the example prompts, image commentaries, news commentaries without batching and vLLM reads without batching no longer fail on a missing placeholder.
 - Batch reads recognise `DISLIKE` (saved as `ANGRY`) and the report answers, as single reads do; both became `IGNORE`.
 - LLM agents decide follows with the `decide_follow` and `decide_secondary_follow` prompts (the answer was random before). The follow action picks one suggested user and asks YES/NO about them; the probabilities of `generate_follow_decision` and `generate_secondary_follow_decision` apply only when the prompt is missing.

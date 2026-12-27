@@ -72,6 +72,7 @@ from y_web.sdk.social import logged_user as _forum_logged_user
 from y_web.sdk.web import choose_active_experiment
 from y_web.sdk.web import load_ui_settings as _load_ui_settings
 
+from ..reactions import DISLIKE_TYPES, LIKE_TYPES, shown_reaction
 from ..recsys import RECSYS, get_suggested_posts, get_suggested_users
 
 main = routes.blueprint("main")
@@ -997,7 +998,7 @@ def get_thread(exp_id, post_id):
                 db.session.scalars(
                     select(Reactions).where(
                         Reactions.post_id == root_post.id,
-                        func.lower(Reactions.type) == "like",
+                        func.lower(Reactions.type).in_(LIKE_TYPES),
                     )
                 ).all()
             )
@@ -1007,7 +1008,7 @@ def get_thread(exp_id, post_id):
                 db.session.scalars(
                     select(Reactions).where(
                         Reactions.post_id == root_post.id,
-                        func.lower(Reactions.type) == "dislike",
+                        func.lower(Reactions.type).in_(DISLIKE_TYPES),
                     )
                 ).all()
             )
@@ -1096,7 +1097,7 @@ def get_thread(exp_id, post_id):
                     db.session.scalars(
                         select(Reactions).where(
                             Reactions.post_id == post.id,
-                            func.lower(Reactions.type) == "like",
+                            func.lower(Reactions.type).in_(LIKE_TYPES),
                         )
                     ).all()
                 )
@@ -1106,7 +1107,7 @@ def get_thread(exp_id, post_id):
                     db.session.scalars(
                         select(Reactions).where(
                             Reactions.post_id == post.id,
-                            func.lower(Reactions.type) == "dislike",
+                            func.lower(Reactions.type).in_(DISLIKE_TYPES),
                         )
                     ).all()
                 )
@@ -1577,8 +1578,8 @@ def notifications_page(exp_id):
             .order_by(Reactions.id.desc())
             .limit(100)
         ).all():
-            kind = str(r.type or "").lower()  # the HPC agents store "LIKE"
-            if kind not in ("like", "dislike"):
+            kind = shown_reaction(r.type)
+            if kind is None:
                 continue
             items.append(
                 {
