@@ -1413,24 +1413,7 @@ class VLLMService:
             outputs = self.llm.generate(prompts, self.sampling_params)
             results = []
             for output in outputs:
-                result = output.outputs[0].text.strip().upper()
-                # Parse reaction type from result
-                if protocol_tokens.has_token(result, protocol_tokens.LIKE):
-                    results.append("LIKE")
-                elif protocol_tokens.has_token(result, protocol_tokens.LOVE):
-                    results.append("LOVE")
-                elif protocol_tokens.has_token(result, protocol_tokens.LAUGH):
-                    results.append("LAUGH")
-                elif protocol_tokens.has_token(result, protocol_tokens.ANGRY):
-                    results.append("ANGRY")
-                elif protocol_tokens.has_token(result, protocol_tokens.SAD):
-                    results.append("SAD")
-                elif protocol_tokens.has_token(result, protocol_tokens.COMMENT):
-                    results.append("COMMENT")
-                elif protocol_tokens.has_token(result, protocol_tokens.SHARE):
-                    results.append("SHARE")
-                else:
-                    results.append("IGNORE")
+                results.append(self._parse_read_reaction(output.outputs[0].text, default="IGNORE"))
             logger.debug(
                 f"[vLLM] Batch read reaction decision completed successfully ({len(results)} results)"
             )
@@ -1925,8 +1908,8 @@ class VLLMService:
         system_template = self.prompts_config["generate_read_reaction"]["system_template"]
         user_template = self.prompts_config["generate_read_reaction"]["user_template"]
 
-        system_msg = system_template.format(persona=persona)
-        user_msg = user_template.format(post_content=post_content)
+        system_msg = system_template.format(persona=persona, post_content=post_content)
+        user_msg = user_template.format(persona=persona, post_content=post_content)
 
         if opinion_instruction:
             user_msg += opinion_instruction
@@ -1937,36 +1920,42 @@ class VLLMService:
 
         try:
             outputs = self.llm.generate([prompt], self.sampling_params)
-            result = outputs[0].outputs[0].text.strip().upper()
+            result = outputs[0].outputs[0].text.strip()
 
-            if protocol_tokens.has_token(result, protocol_tokens.REPORT_TOXIC) or (
-                protocol_tokens.has_token(result, protocol_tokens.REPORT)
-                and protocol_tokens.has_token(result, protocol_tokens.TOXIC)
-            ):
-                return "REPORT_TOXIC"
-            if protocol_tokens.has_token(result, protocol_tokens.REPORT_OFFENSIVE) or (
-                protocol_tokens.has_token(result, protocol_tokens.REPORT)
-                and protocol_tokens.has_token(result, protocol_tokens.OFFENSIVE)
-            ):
-                return "REPORT_OFFENSIVE"
-            if protocol_tokens.has_token(result, protocol_tokens.LOVE):
-                return "LOVE"
-            if protocol_tokens.has_token(result, protocol_tokens.LIKE):
-                return "LIKE"
-            if protocol_tokens.has_token(result, protocol_tokens.LAUGH):
-                return "LAUGH"
-            if protocol_tokens.has_token(
-                result, protocol_tokens.ANGRY
-            ) or protocol_tokens.has_token(result, protocol_tokens.DISLIKE):
-                return "ANGRY"
-            if protocol_tokens.has_token(result, protocol_tokens.SAD):
-                return "SAD"
-            if protocol_tokens.has_token(result, protocol_tokens.IGNORE):
-                return "IGNORE"
-
-            return "LIKE"  # Default fallback
+            return self._parse_read_reaction(result)
         except Exception as exc:
             raise RuntimeError(f"vLLM read reaction generation failed: {exc}") from exc
+
+    @staticmethod
+    def _parse_read_reaction(response: str, default: str = "LIKE") -> str:
+        """The reaction or report named in the answer to a read, ``default`` when none is."""
+        result = str(response or "").strip().upper()
+        if protocol_tokens.has_token(result, protocol_tokens.REPORT_TOXIC) or (
+            protocol_tokens.has_token(result, protocol_tokens.REPORT)
+            and protocol_tokens.has_token(result, protocol_tokens.TOXIC)
+        ):
+            return "REPORT_TOXIC"
+        if protocol_tokens.has_token(result, protocol_tokens.REPORT_OFFENSIVE) or (
+            protocol_tokens.has_token(result, protocol_tokens.REPORT)
+            and protocol_tokens.has_token(result, protocol_tokens.OFFENSIVE)
+        ):
+            return "REPORT_OFFENSIVE"
+        if protocol_tokens.has_token(result, protocol_tokens.LOVE):
+            return "LOVE"
+        if protocol_tokens.has_token(result, protocol_tokens.LIKE):
+            return "LIKE"
+        if protocol_tokens.has_token(result, protocol_tokens.LAUGH):
+            return "LAUGH"
+        if protocol_tokens.has_token(result, protocol_tokens.ANGRY) or protocol_tokens.has_token(
+            result, protocol_tokens.DISLIKE
+        ):
+            return "ANGRY"
+        if protocol_tokens.has_token(result, protocol_tokens.SAD):
+            return "SAD"
+        if protocol_tokens.has_token(result, protocol_tokens.IGNORE):
+            return "IGNORE"
+
+        return default
 
     def generate_follow_decision(
         self,

@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- Batch reads recognise `DISLIKE` (saved as `ANGRY`) and the report answers, as single reads do; both became `IGNORE`.
 - LLM agents decide follows with the `decide_follow` and `decide_secondary_follow` prompts (the answer was random before). The follow action picks one suggested user and asks YES/NO about them; the probabilities of `generate_follow_decision` and `generate_secondary_follow_decision` apply only when the prompt is missing.
 - The batch prompts (posts, comments, reads, decisions after a search) now contain the agent memory, and the batch posts and comments the stress state, as on the sequential path; comments written after a search use the reply memory.
 - vLLM service without batching: the decision after a search no longer fails when the prompt uses `{persona}`.

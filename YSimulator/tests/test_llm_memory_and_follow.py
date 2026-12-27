@@ -105,3 +105,28 @@ def test_without_the_prompts_the_configured_probability_is_used(cls):
         assert service.generate_follow_decision(0, ["u1"], {}, TARGET) == "u1"
         assert service.generate_secondary_follow_decision(0, "p", False) == "follow"
     assert service.seen == []
+
+
+@pytest.mark.parametrize(
+    "answer,expected",
+    [
+        ("DISLIKE", "ANGRY"),
+        ("REPORT TOXIC", "REPORT_TOXIC"),
+        ("report_offensive.", "REPORT_OFFENSIVE"),
+        ("I would LOVE it", "LOVE"),
+        ("IGNORE", "IGNORE"),
+        ("I like it", "LIKE"),
+    ],
+)
+def test_batch_and_single_reads_parse_the_answer_alike(answer, expected):
+    service = make(VLLMService, answer)
+    request = {"cluster_id": 0, "post_content": "p", "agent_attrs": {}}
+    assert service.generate_read_reaction_batch([request]) == [expected]
+    assert service.generate_read_reaction(0, "p", {}) == expected
+
+
+def test_unclear_read_answers_keep_their_defaults():
+    service = make(VLLMService, "no idea")
+    request = {"cluster_id": 0, "post_content": "p", "agent_attrs": {}}
+    assert service.generate_read_reaction_batch([request]) == ["IGNORE"]
+    assert service.generate_read_reaction(0, "p", {}) == "LIKE"
