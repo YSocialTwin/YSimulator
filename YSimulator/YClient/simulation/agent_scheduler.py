@@ -33,6 +33,8 @@ class AgentScheduler:
     - Separating regular agents from page agents
     """
 
+    num_slots_per_day = 24
+
     def __init__(
         self,
         agent_profiles: List[AgentProfile],
@@ -43,6 +45,7 @@ class AgentScheduler:
         churn_enabled: bool,
         server,
         logger: logging.Logger,
+        num_slots_per_day: int = 24,
     ):
         """
         Initialize the AgentScheduler.
@@ -65,6 +68,7 @@ class AgentScheduler:
         self.churn_enabled = churn_enabled
         self.server = server
         self.logger = logger
+        self.num_slots_per_day = num_slots_per_day
         self._churned_agents_cache = set()
         self._churned_agents_cache_valid = False
 
@@ -91,8 +95,12 @@ class AgentScheduler:
             churned_agent_ids = set(churned_agent_ids) | _federation.inactive_ids(self.server)
             _federation.refresh_attention(self.server)
 
-        # Get hourly activity probability for this slot (default to 0.04 if not specified)
-        hourly_prob = self.hourly_activity.get(slot, 0.04)
+        # The server numbers the slots from 1 to 24, the activity settings use the hours 0-23:
+        # the last slot of the day is hour 0 (midnight), the others are the hour of the same number
+        hour = slot % self.num_slots_per_day
+
+        # Get hourly activity probability for this hour (default to 0.04 if not specified)
+        hourly_prob = self.hourly_activity.get(hour, 0.04)
 
         # Separate regular agents and page agents
         # Pages are always active during their activity profile hours
@@ -107,7 +115,7 @@ class AgentScheduler:
 
             profile_name = agent.activity_profile
             active_hours = self.activity_profiles.get(profile_name, list(range(24)))
-            if slot in active_hours:
+            if hour in active_hours:
                 if agent.is_page == 1:
                     page_agents.append(agent)
                 else:

@@ -491,6 +491,7 @@ class SimulationClient:
             churn_enabled=self.churn_enabled,
             server=self.server,
             logger=self.logger,
+            num_slots_per_day=self.num_slots_per_day,
         )
 
         # Initialize BatchProcessor

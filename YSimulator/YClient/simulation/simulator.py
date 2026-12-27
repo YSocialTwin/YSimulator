@@ -214,6 +214,7 @@ class Simulator:
 
         # Track active agents per day for daily follow evaluation
         current_day = start_day
+        closed_day = None  # last day whose end-of-day operations have run
         active_agents_today = set()  # Set of agent IDs active during current day
         day_started, day_slots = time.time(), 0
 
@@ -264,23 +265,31 @@ class Simulator:
                 )
                 sim_time = (time.time() - sim_start) * 1000
 
+                # End-of-day operations run once for each day: after its last slot or, if this
+                # client missed that slot, as soon as it sees the next day
+                if instruction.day != current_day:
+                    if closed_day != current_day:
+                        actions.extend(
+                            self._handle_end_of_day(
+                                current_day, instruction.day, active_agents_today, False
+                            )
+                        )
+                        active_agents_today = set()
+                    current_day = instruction.day
+
                 # Track active agents for this day
                 active_agents_today.update(active_agent_ids)
 
-                # Check if this is the last slot of the day (end of day)
-                is_last_slot = instruction.slot == self.num_slots_per_day - 1
-                day_changed = instruction.day != current_day
-
-                # Handle end-of-day operations
-                if is_last_slot or day_changed:
+                # The server numbers the slots of a day from 1 to num_slots_per_day
+                is_last_slot = instruction.slot >= self.num_slots_per_day
+                if is_last_slot:
                     actions.extend(
                         self._handle_end_of_day(
-                            current_day, instruction.day, active_agents_today, is_last_slot
+                            current_day, instruction.day, active_agents_today, True
                         )
                     )
-                    # Reset for next day
+                    closed_day = current_day
                     active_agents_today = set()
-                    current_day = instruction.day
 
                 self.secondary_follow_processor.process_reciprocal_follows(
                     actions, self.agent_profiles
