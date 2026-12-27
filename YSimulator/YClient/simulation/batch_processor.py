@@ -869,6 +869,7 @@ class BatchProcessor:
                     batch_call_fn=call,
                     single_call_fn=lambda request, call=call: call([request]),
                     error_message=f"vLLM batch {kind.lower()} text after a search",
+                    timeout_seconds=self._resolve_vllm_batch_timeout(len(requests)),
                 )
             except Exception as e:
                 self.logger.error(f"Failed to generate the {kind} texts after a search: {e}")

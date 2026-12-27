@@ -128,6 +128,7 @@ class VLLMService:
         self.vision_gpu_id = None
         self.vision_init_status = None  # Track why vision LLM is unavailable
         self.gpu_selection_info = {}
+        self.prompt_logger = None  # read by _log_prompt, also on the single-request path
 
         import sys
 

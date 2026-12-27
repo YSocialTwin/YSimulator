@@ -1091,8 +1091,11 @@ class LLMService:
             desired_reply=desired_reply,
         )
         try:
-            result = self._generate_text(prompt).strip().upper()
-        except Exception:
+            template = ChatPromptTemplate.from_messages([("user", "{user}")])
+            chain = template | self.llm | StrOutputParser()
+            result = chain.invoke({"user": prompt}).strip().upper()
+        except Exception as exc:
+            logger.warning(f"reciprocal follow decision failed: {exc}")
             return "no_change"
 
         if protocol_tokens.has_token(result, desired_reply):

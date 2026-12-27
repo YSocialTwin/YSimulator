@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows [Kee
   simulated day. They now run once, with the agents of that day.
 - The last slot of each day (slot 24) had no sampled agents, because the activity settings use the
   hours 0-23: it now takes the activity of hour 0. Results of new runs differ from older ones.
+- LLM: reciprocal follow decisions in sequential mode never called the model; single requests to a
+  local vLLM failed in the prompt logger; comment and share texts after a search were dropped in
+  batch mode; the GPU selection was never logged.
 - The recommender systems now treat `LOVE` and `LAUGH` as likes, not only `LIKE`. This changes the feeds of runs in which agents use those reactions.
 - HPC frontend: threads and notifications show the reactions of the agents as likes (`LIKE`, `LOVE`, `LAUGH`) or dislikes (`ANGRY`, `SAD`). The stored data is unchanged.
 - With the example prompts, image commentaries, news commentaries without batching and vLLM reads without batching no longer fail on a missing placeholder.

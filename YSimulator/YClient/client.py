@@ -1045,45 +1045,22 @@ class SimulationClient:
             return
 
         try:
-            # Check if the LLM service has GPU selection info (vLLM only)
-            llm_service = self.llm_manager.llm_service
+            # The manager holds either one actor handle or a load balancer over several
+            llm = self.llm_manager.llm
+            actors = llm.get_all_actors() if hasattr(llm, "get_all_actors") else [llm]
+            if not actors or not hasattr(actors[0], "get_gpu_selection_info"):
+                return  # only the vLLM actors have GPU selection info
 
-            # Check if this is a VLLMService with GPU info
-            if hasattr(llm_service, "get_gpu_selection_info"):
-                gpu_info = llm_service.get_gpu_selection_info()
+            gpu_info = ray.get(actors[0].get_gpu_selection_info.remote())
+            if not gpu_info:
+                return
+            if len(actors) > 1:
+                gpu_info = {**gpu_info, "num_actors": len(actors)}
 
-                # Get model name from config
-                llm_config = self.simulation_config.get("llm", {})
-                model_name = llm_config.get("model", "unknown")
-                backend = llm_config.get("backend", "vllm")
-
-                # Log to usage file
-                self.cost_tracker.log_gpu_selection(gpu_info, model_name, backend)
-            # Check if it's a load balancer with multiple actors
-            elif hasattr(llm_service, "get_all_actors"):
-                # Load balancer - log info for first actor
-                actors = llm_service.get_all_actors()
-                if actors:
-                    first_actor = actors[0]
-                    # Get GPU info from first actor (requires remote call)
-                    try:
-                        gpu_info = ray.get(first_actor.get_gpu_selection_info.remote())
-
-                        llm_config = self.simulation_config.get("llm", {})
-                        model_name = llm_config.get("model", "unknown")
-                        backend = llm_config.get("backend", "vllm")
-                        num_actors = len(actors)
-
-                        # Add actor count to GPU info
-                        gpu_info_with_actors = gpu_info.copy()
-                        gpu_info_with_actors["num_actors"] = num_actors
-
-                        self.cost_tracker.log_gpu_selection(
-                            gpu_info_with_actors, model_name, backend
-                        )
-                        self.logger.info(f"GPU selection logged for {num_actors} vLLM actors")
-                    except Exception as e:
-                        self.logger.debug(f"Could not get GPU info from actor: {e}")
+            llm_config = self.simulation_config.get("llm", {})
+            self.cost_tracker.log_gpu_selection(
+                gpu_info, llm_config.get("model", "unknown"), llm_config.get("backend", "vllm")
+            )
         except Exception as e:
             # Don't fail if GPU logging fails
             self.logger.debug(f"Could not log GPU selection info: {e}")
