@@ -455,9 +455,13 @@ class VLLMService:
             "gpu_memory_utilization": gpu_memory_utilization,
             "max_model_len": max_model_len,
             "trust_remote_code": True,
-            "enforce_eager": True,  # Skips CUDA Graph capture to save VRAM and avoid crashes
+            # Eager mode skips CUDA Graph capture to save VRAM and avoid crashes
+            "enforce_eager": bool(llm_config.get("enforce_eager", True)),
             "disable_custom_all_reduce": True,
         }
+        # Passed only when set, so that the default of the installed vLLM applies otherwise
+        if llm_config.get("enable_prefix_caching") is not None:
+            vllm_params["enable_prefix_caching"] = bool(llm_config["enable_prefix_caching"])
 
         # FIX: The "Ray Worker Trap"
         # If we are only using 1 GPU, use 'mp' (multiprocessing) instead of 'ray' backend.
@@ -2095,9 +2099,7 @@ class VLLMService:
             return "follow"
         return "no_change"
 
-    def generate_secondary_follow_decision_batch(
-        self, requests: List[Dict[str, Any]]
-    ) -> List[str]:
+    def generate_secondary_follow_decision_batch(self, requests: List[Dict[str, Any]]) -> List[str]:
         """
         ``generate_secondary_follow_decision`` for several requests, in their order, with the same
         prompts. Each request holds the arguments of the single call.

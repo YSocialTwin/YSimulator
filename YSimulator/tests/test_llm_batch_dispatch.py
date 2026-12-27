@@ -71,7 +71,12 @@ def test_single_actor_keeps_chunks_of_eight_one_after_the_other():
     processor = _processor(_Actor(log, 0), log)
     assert _run(processor, list(range(20))) == [f"r{x}" for x in range(20)]
     assert [(e[0], len(e[2])) for e in log] == [
-        ("send", 8), ("wait", 8), ("send", 8), ("wait", 8), ("send", 4), ("wait", 4)
+        ("send", 8),
+        ("wait", 8),
+        ("send", 8),
+        ("wait", 8),
+        ("send", 4),
+        ("wait", 4),
     ]
 
 

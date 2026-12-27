@@ -1191,6 +1191,42 @@ class LLMActorPool:
 
 
 # Backwards compatibility wrapper
+def _check_gpu_capacity(
+    llm_config, num_actors, reuse_actors, actor_backend, actor_name_prefix, namespace, logger
+) -> None:
+    """
+    Stop before creating local vLLM actors that Ray could never place.
+
+    An actor asking for more GPU than is left stays pending without any error, and the run hangs at
+    the first call sent to it. Only the certain case (more than the whole cluster has) is an error;
+    GPUs busy with other work may still be released, so that is only reported.
+    """
+    if reuse_actors:
+        try:
+            for idx in range(num_actors):
+                ray.get_actor(f"{actor_name_prefix}_{actor_backend}_{idx}", namespace=namespace)
+            return  # the whole pool exists already
+        except ValueError:
+            pass
+
+    needed = num_actors * float(llm_config.get("gpu_per_actor", 1.0))
+    total = float(ray.cluster_resources().get("GPU", 0.0))
+    # With no GPU at all the cluster may still be growing (autoscaling): only report it
+    if total > 0 and needed > total + 1e-9:
+        raise RuntimeError(
+            f"llm.num_actors={num_actors} with llm.gpu_per_actor="
+            f"{llm_config.get('gpu_per_actor', 1.0)} needs {needed:g} GPU(s) and the Ray cluster has "
+            f"{total:g}. Lower llm.num_actors (1 is enough with one GPU), or lower "
+            "llm.gpu_per_actor together with llm.gpu_memory_utilization."
+        )
+    available = float(ray.available_resources().get("GPU", 0.0))
+    if needed > available + 1e-9 and logger:
+        logger.warning(
+            f"The LLM actors need {needed:g} GPU(s) and only {available:g} are free now: "
+            "they will wait until the others are released"
+        )
+
+
 def create_llm_actors(
     llm_config: dict,
     prompts_config: dict,
@@ -1338,6 +1374,30 @@ def create_llm_actors(
         llm_config["_resolved_shared_pool_key"] = shared_pool_key
         llm_config["_resolved_shared_pool_capacity"] = shared_pool_capacity
 
+        if service_backend == "vllm" and not shared_pool_actor_names:
+            try:
+                _check_gpu_capacity(
+                    llm_config,
+                    num_actors,
+                    False,
+                    actor_backend,
+                    actor_name_prefix,
+                    actor_namespace,
+                    logger,
+                )
+            except RuntimeError:
+                release_llm_pool_lease(
+                    backend=actor_backend,
+                    actor_name_prefix=actor_name_prefix,
+                    num_actors=num_actors,
+                    client_id=_resolve_lease_client_id(llm_config)
+                    or llm_config.get("client_name", "unknown"),
+                    actor_namespace=actor_namespace,
+                    pool_key=shared_pool_key,
+                    logger=logger,
+                )
+                raise
+
         try:
             if num_actors == 1:
                 if reuse_actors:
@@ -1464,6 +1524,17 @@ def create_llm_actors(
             llm_config["_resolved_actor_namespace"] = actor_namespace
 
     # Get GPU allocation per actor (for vLLM)
+    if service_backend == "vllm":
+        _check_gpu_capacity(
+            llm_config,
+            num_actors,
+            reuse_actors,
+            actor_backend,
+            actor_name_prefix,
+            actor_namespace,
+            logger,
+        )
+
     gpu_per_actor = llm_config.get("gpu_per_actor", 1.0)
 
     if num_actors == 1:
