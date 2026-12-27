@@ -2604,10 +2604,14 @@ class VLLMService:
             prompt_store.get("llm_service__generate_image_commentary__2"),
         )
 
-        system_msg = system_template.format(persona=persona, toxicity=toxicity)
-        user_msg = user_template.format(
-            image_description=image_description, topics_instruction=topics_instruction
-        )
+        values = {
+            "persona": persona,
+            "toxicity": toxicity,
+            "image_description": image_description,
+            "topics_instruction": topics_instruction,
+        }
+        system_msg = system_template.format(**values)
+        user_msg = user_template.format(**values)
 
         prompt = self._format_prompt(system_msg, user_msg)
 

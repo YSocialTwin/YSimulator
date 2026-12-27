@@ -516,7 +516,9 @@ class LLMService:
 
         # Format templates
         system_msg = system_template.format(website_name=website_name)
-        user_msg = user_template.format(article_title=article_title, article_text=article_text)
+        user_msg = user_template.format(
+            website_name=website_name, article_title=article_title, article_text=article_text
+        )
 
         prompt = ChatPromptTemplate.from_messages([("system", system_msg), ("user", user_msg)])
 
@@ -1415,10 +1417,14 @@ class LLMService:
         )
 
         # Format templates
-        system_msg = system_template.format(persona=persona, toxicity=toxicity)
-        user_msg = user_template.format(
-            image_description=image_description, topics_instruction=topics_instruction
-        )
+        values = {
+            "persona": persona,
+            "toxicity": toxicity,
+            "image_description": image_description,
+            "topics_instruction": topics_instruction,
+        }
+        system_msg = system_template.format(**values)
+        user_msg = user_template.format(**values)
 
         # Build prompts
         prompt = ChatPromptTemplate.from_messages([("system", system_msg), ("user", user_msg)])

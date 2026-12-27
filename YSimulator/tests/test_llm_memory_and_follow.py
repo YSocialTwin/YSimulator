@@ -130,3 +130,15 @@ def test_unclear_read_answers_keep_their_defaults():
     request = {"cluster_id": 0, "post_content": "p", "agent_attrs": {}}
     assert service.generate_read_reaction_batch([request]) == ["IGNORE"]
     assert service.generate_read_reaction(0, "p", {}) == "LIKE"
+
+
+@pytest.mark.parametrize("cls", [LLMService, VLLMService])
+def test_commentaries_and_reads_fill_the_example_prompts(cls):
+    service = make(cls, "a text")
+    service.prompt_logger = None
+    service.generate_image_commentary("a cat", ["pets"], {"name": "ann"}, 0)
+    service.generate_news_commentary({"title": "TITLE", "summary": "s"}, "SITE")
+    service.generate_read_reaction(0, "p", {})
+    assert len(service.seen) == 3
+    assert "a cat" in service.seen[0]
+    assert "SITE" in service.seen[1] and "TITLE" in service.seen[1]
