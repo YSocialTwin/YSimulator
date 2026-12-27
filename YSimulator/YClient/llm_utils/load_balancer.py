@@ -901,11 +901,48 @@ class LLMLoadBalancer:
         """
         return self.get_live_actor_for_agent(agent_id)
 
+    def begin_round(self) -> None:
+        """Forget what is known about the actors: each one is checked again on its first use."""
+        self._pings = {}
+
+    def _is_available(self, idx: int, actor: Any) -> bool:
+        """
+        Liveness check that does not serialize the submissions.
+
+        LLM actors run one method at a time, so waiting for a ``__ray_ready__`` call means waiting
+        for everything already queued on the actor. That wait is paid only on the first use of an
+        actor in a round (when its queue is empty). Afterwards a ping is left in the queue and only
+        looked at, never waited for: a ping that failed reveals a dead actor.
+        """
+        pings = self.__dict__.setdefault("_pings", {})
+        known = pings.get(idx)
+        try:
+            if known is not None and known[0] is actor:
+                ready, _ = ray.wait([known[1]], timeout=0)
+                if ready:
+                    ray.get(known[1])
+                    pings[idx] = (actor, actor.__ray_ready__.remote())
+                return True
+            if not self._is_actor_alive(actor):
+                return False
+            if hasattr(actor, "__ray_ready__"):
+                pings[idx] = (actor, actor.__ray_ready__.remote())
+            return True
+        except Exception:
+            pings.pop(idx, None)
+            return self._is_actor_alive(actor)
+
+    def get_live_actor_at(self, idx: int) -> Any:
+        """A live actor at position ``idx`` of the pool (modulo its size)."""
+        idx %= self.num_actors
+        return self._live_actor(idx, f"slot {idx}")
+
     def get_live_actor_for_agent(self, agent_id: str) -> Any:
         """
         Get a live LLM actor for a specific agent.
 
         If the selected actor has died, recreate it in place and return the replacement.
+        The check does not wait behind the work already queued on the actor (see _is_available).
         """
         if self.strategy == LoadBalancingStrategy.HASH:
             # Hash-based: same agent always goes to same actor (affinity)
@@ -918,8 +955,12 @@ class LLMLoadBalancer:
             # Default to first actor
             idx = 0
 
+        return self._live_actor(idx, agent_id)
+
+    def _live_actor(self, idx: int, agent_id: str) -> Any:
+        """The actor at ``idx``, recreated (or replaced by a live one) if it has died."""
         actor = self.actors[idx]
-        if self._is_actor_alive(actor):
+        if self._is_available(idx, actor):
             return actor
 
         self.logger.warning(
@@ -1069,6 +1110,16 @@ class LLMActorPool:
     def get_live_actor_for_agent(self, agent_id: str) -> Any:
         """Return a live actor, replacing a dead one if necessary."""
         return self.load_balancer.get_live_actor_for_agent(agent_id)
+
+    def get_live_actor_at(self, idx: int) -> Any:
+        return self.load_balancer.get_live_actor_at(idx)
+
+    def begin_round(self) -> None:
+        self.load_balancer.begin_round()
+
+    @property
+    def num_actors(self) -> int:
+        return self.load_balancer.num_actors
 
     def record_error(self, actor: Any):
         """

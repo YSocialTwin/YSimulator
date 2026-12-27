@@ -489,6 +489,11 @@ class Simulator:
             active_agents = self.prepare_active_agents_fn(active_agents, current_round_id)
 
         # Execute round (scatter phase)
+        # An LLM pool checks each actor once per round, while its queue is still empty
+        llm_pool = getattr(self.batch_processor, "llm", None)
+        if llm_pool.__class__.__name__ in ("LLMLoadBalancer", "LLMActorPool"):
+            llm_pool.begin_round()
+
         (
             actions,
             pending_llm_posts,
