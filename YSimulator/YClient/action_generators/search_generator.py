@@ -130,6 +130,17 @@ class SearchGenerator(BaseActionGenerator):
                 target_post_data=post_data,
             )
 
+            # What is needed to write the text, if the decision is to comment or to share
+            search_context = {
+                "post_content": post_content,
+                "agent_attrs": agent_attrs,
+                "comment_attrs": self._apply_system_messages(agent, dict(agent_attrs)),
+                "post_data": post_data,
+                "max_thread_length": self.context.recsys_settings.get(
+                    "max_length_thread_reading", 5
+                ),
+            }
+
             # Check if vLLM batching should be used
             if _should_use_vllm_batching(self.context.llm):
                 # vLLM batching: Return None future and include metadata for batch processing
@@ -139,11 +150,7 @@ class SearchGenerator(BaseActionGenerator):
                         agent.cluster,
                         target_post,
                         None,  # No individual future
-                        {
-                            "post_content": post_content,
-                            "agent_attrs": agent_attrs,
-                            "post_data": post_data,
-                        },
+                        search_context,
                     )
                 )
             else:
@@ -151,8 +158,16 @@ class SearchGenerator(BaseActionGenerator):
                 future = generate_llm_search_action_async(
                     self.context.llm, agent.cluster, post_content, agent_attrs, agent.id
                 )
-                # Store: (agent_id, cluster_id, target_post_id, future)
-                result.pending_llm_calls.append((agent.id, agent.cluster, target_post, future))
+                # Store: (agent_id, cluster_id, target_post_id, future, metadata_dict)
+                result.pending_llm_calls.append(
+                    (
+                        agent.id,
+                        agent.cluster,
+                        target_post,
+                        future,
+                        {"type": "search_decision", **search_context},
+                    )
+                )
         else:
             # Rule-based: Randomly select action among comment, share, or react
             possible_actions = ["comment", "share", "react"]

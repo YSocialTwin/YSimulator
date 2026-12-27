@@ -760,6 +760,121 @@ class BatchProcessor:
                 pending_llm_reactions, actions, calculate_opinion_updates_fn
             )
 
+    def _search_text_request(self, cluster_id, post_id, context: Dict[str, Any], kind: str):
+        """Arguments to write the comment or the share commentary of a searched post."""
+        post_data = context.get("post_data") or {}
+        author_name = "Someone"
+        author_id = post_data.get("user_id")
+        if author_id:
+            author = ray.get(self.server.get_user.remote(author_id, client_id=self.client_id))
+            if author:
+                author_name = author.get("username", "Someone")
+        request = {
+            "cluster_id": cluster_id,
+            "post_content": context.get("post_content", ""),
+            "agent_attrs": context.get("agent_attrs"),
+            "author_name": author_name,
+        }
+        if kind == "COMMENT":
+            request["agent_attrs"] = context.get("comment_attrs") or context.get("agent_attrs")
+            request["thread_context"] = ray.get(
+                self.server.get_thread_context.remote(
+                    post_id, context.get("max_thread_length", 5), client_id=self.client_id
+                )
+            )
+        return request
+
+    @staticmethod
+    def _usable_search_text(text: Any) -> str:
+        """The generated text, or "" when the model gave none or only the name of an action."""
+        text = str(text or "").strip()
+        if text.upper() in REACTION_TYPES or text.upper() in ("COMMENT", "SHARE"):
+            return ""
+        return text
+
+    def _write_search_texts(self, pending, future_to_index, results):
+        """
+        Replace the COMMENT and SHARE decisions taken after a search with the generated text.
+
+        Returns the new results and the positions (in ``pending``) of the shares. A decision whose
+        text cannot be written becomes IGNORE, so that the word is never published.
+        """
+        results = list(results)
+        shares = set()
+        calls = []
+        for result_idx, decision in enumerate(results):
+            i = future_to_index[result_idx]
+            item = pending[i]
+            context = item[4] if len(item) > 4 and isinstance(item[4], dict) else {}
+            kind = str(decision or "").upper()
+            if context.get("type") != "search_decision" or kind not in ("COMMENT", "SHARE"):
+                continue
+            results[result_idx] = "IGNORE"
+            try:
+                request = self._search_text_request(item[1], item[2], context, kind)
+                actor = self._get_llm_actor(item[0])
+                args = [
+                    request["cluster_id"],
+                    request["post_content"],
+                    request["agent_attrs"],
+                    request["author_name"],
+                ]
+                if kind == "COMMENT":
+                    future = actor.generate_comment.remote(*args, request["thread_context"])
+                else:
+                    future = actor.generate_share_commentary.remote(*args)
+                calls.append((result_idx, i, kind, future))
+            except Exception as e:
+                self.logger.warning(f"Could not request the {kind} text for agent {item[0]}: {e}")
+
+        # All the requests are sent before the first one is awaited
+        for result_idx, i, kind, future in calls:
+            try:
+                text = self._usable_search_text(ray.get(future))
+            except Exception as e:
+                self.logger.warning(f"Failed to generate the {kind} text: {e}")
+                continue
+            if text:
+                results[result_idx] = text
+                if kind == "SHARE":
+                    shares.add(i)
+        return results, shares
+
+    def _write_search_texts_batch(self, searches, decisions) -> Dict[int, str]:
+        """Batch counterpart of _write_search_texts: {position: text} for comments and shares."""
+        texts: Dict[int, str] = {}
+        for kind, method in (
+            ("COMMENT", "generate_comment_batch"),
+            ("SHARE", "generate_share_commentary_batch"),
+        ):
+            positions = [i for i, d in enumerate(decisions) if str(d or "").upper() == kind]
+            if not positions:
+                continue
+            try:
+                requests = [
+                    self._search_text_request(searches[i][1], searches[i][2], searches[i][4], kind)
+                    for i in positions
+                ]
+                agent_id = searches[positions[0]][0]
+
+                def call(chunk, method=method, agent_id=agent_id):
+                    return getattr(self._get_llm_actor(agent_id), method).remote(chunk)
+
+                generated = self._resolve_vllm_request_batches(
+                    batch_requests=requests,
+                    batch_call_fn=call,
+                    single_call_fn=lambda request, call=call: call([request]),
+                    error_message=f"vLLM batch {kind.lower()} text after a search",
+                )
+            except Exception as e:
+                self.logger.error(f"Failed to generate the {kind} texts after a search: {e}")
+                continue
+            for i, text in zip(positions, generated):
+                text = self._usable_search_text(text)
+                if text:
+                    texts[i] = text
+        return texts
+
     def _gather_reactions_standard(
         self,
         pending_llm_reactions: List[Tuple],
@@ -780,7 +895,9 @@ class BatchProcessor:
         secondary_follow_candidates = []
 
         # Count how many are mention replies
-        mention_replies = sum(1 for r in pending_llm_reactions if len(r) > 4)
+        mention_replies = sum(
+            1 for r in pending_llm_reactions if len(r) > 4 and not isinstance(r[4], dict)
+        )
         if mention_replies > 0:
             self.logger.info(f"[REPLY] {mention_replies} of these are mention replies")
 
@@ -806,6 +923,11 @@ class BatchProcessor:
             if reaction_tuple[3] is not None:
                 future_to_index[result_index] = i
                 result_index += 1
+
+        # A search decision only names the action: write the text of the comments and shares
+        results, shared_searches = self._write_search_texts(
+            pending_llm_reactions, future_to_index, results
+        )
 
         for result_idx, res_act in enumerate(results):
             i = future_to_index[result_idx]
@@ -837,13 +959,15 @@ class BatchProcessor:
 
             # Check 5th element: mention_id or action_type
             mention_id = None
-            action_type_override = None
+            action_type_override = "SHARE" if i in shared_searches else None
             if len(reaction_tuple) > 4:
                 fifth_element = reaction_tuple[4]
                 # Check if it's a dict (new metadata format from vLLM batching)
                 if isinstance(fifth_element, dict):
                     # Extract mention_id from metadata dict if present
                     mention_id = fifth_element.get("mention_id")
+                    # A share carries its type here (otherwise it would be saved as a comment)
+                    action_type_override = fifth_element.get("action_type", action_type_override)
                 # Check if it's "SHARE" action type string (old format)
                 elif fifth_element == "SHARE":
                     action_type_override = "SHARE"
@@ -1319,7 +1443,9 @@ class BatchProcessor:
         # Get LLM actor for batch call (using YClient pattern)
         timeout_seconds = self._resolve_vllm_batch_timeout(len(batch_requests))
 
-        self.logger.info(f"Calling generate_comment_batch for {len(batch_requests)} share requests")
+        self.logger.info(
+            f"Calling generate_share_commentary_batch for {len(batch_requests)} share requests"
+        )
         self.logger.info(
             f"Waiting up to {timeout_seconds:.0f}s for vLLM batch share commentary generation"
         )
@@ -1327,7 +1453,7 @@ class BatchProcessor:
             batch_requests=batch_requests,
             batch_call_fn=lambda requests: self._get_llm_actor(
                 batchable_shares[0][0]
-            ).generate_comment_batch.remote(requests),
+            ).generate_share_commentary_batch.remote(requests),
             single_call_fn=lambda request: self._get_llm_actor(
                 batchable_shares[0][0]
             ).generate_share_commentary.remote(
@@ -1528,6 +1654,9 @@ class BatchProcessor:
             reaction_type = self.response_parser.parse_text_response(
                 reaction_type, default="IGNORE"
             )
+            # A read offers reactions only: a bare action name is not the text of a comment
+            if reaction_type and reaction_type.upper() in ("COMMENT", "SHARE"):
+                reaction_type = "IGNORE"
             if (
                 reaction_type
                 and reaction_type.upper() not in REACTION_TYPES
@@ -1778,6 +1907,8 @@ class BatchProcessor:
         # Collect opinion evaluation requests for batch processing
         opinion_requests = []
 
+        search_texts = self._write_search_texts_batch(batchable_searches, results)
+
         for i, action_decision in enumerate(results):
             item = batchable_searches[i]
             agent_id = item[0]
@@ -1788,10 +1919,14 @@ class BatchProcessor:
 
             action_decision = action_decision.upper()
 
+            if action_decision in ("COMMENT", "SHARE") and i not in search_texts:
+                self.logger.warning(
+                    f"[SEARCH] No {action_decision} text for agent {agent_id}, skipping"
+                )
+                continue
+
             if action_decision == "COMMENT":
-                # Generate comment using rule-based or simple approach
-                # For search, we can use a simple comment template
-                comment_text = f"Interesting post about {metadata.get('agent_attrs', {}).get('topic', 'this topic')}."
+                comment_text = search_texts[i]
                 comment_text = self._strip_invalid_mentions(comment_text)
 
                 # Annotate the comment
@@ -1848,8 +1983,7 @@ class BatchProcessor:
                     )
 
             elif action_decision == "SHARE":
-                # Generate share with simple commentary
-                share_text = f"Check out this post about {metadata.get('agent_attrs', {}).get('topic', 'this')}!"
+                share_text = search_texts[i]
                 share_text = self._strip_invalid_mentions(share_text)
 
                 # Annotate the share commentary

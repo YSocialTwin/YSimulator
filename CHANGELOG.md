@@ -5,6 +5,9 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- LLM agents, after a search: a decision to comment or share published the word itself (`COMMENT`, `SHARE`) on the sequential path and a fixed sentence on the batch path. The text is now generated with the comment and share prompts (more LLM calls than before).
+- Sequential path: shares were saved as comments.
+- Batch path: shares use `generate_share_commentary` instead of the comment prompt; the search decision uses `decide_search_action` and matches whole words; a read answered with `COMMENT` or `SHARE` no longer publishes that word; the cross-post decision and adaptation calls exist (they failed silently).
 - With more than one LLM actor the sequential path recorded no emotions (the pool has no `extract_emotions`); one of its actors is now asked.
 - The participant pages count likes and dislikes whatever their case, so the reactions of the agents (stored as LIKE) are shown.
 - A reaction of an agent raised the reaction count of its post by two; it now raises it by one, like a comment. Comments of human accounts now count too. Counts already stored are not recomputed.

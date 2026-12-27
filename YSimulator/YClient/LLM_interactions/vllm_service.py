@@ -1728,6 +1728,38 @@ class VLLMService:
         author_name: str = "Someone",
     ) -> str:
         """Generate commentary for sharing/resharing a post."""
+        prompt = self._share_commentary_prompt(cluster_id, post_content, agent_attrs, author_name)
+        try:
+            outputs = self.llm.generate([prompt], self.sampling_params)
+            return self._clip_commentary(outputs[0].outputs[0].text)
+        except Exception as exc:
+            raise RuntimeError(f"vLLM share commentary generation failed: {exc}") from exc
+
+    def generate_share_commentary_batch(self, requests: List[Dict[str, Any]]) -> List[str]:
+        """Share commentaries for several requests, in the order of the requests."""
+        prompts = [
+            self._share_commentary_prompt(
+                req.get("cluster_id"),
+                req.get("post_content", ""),
+                req.get("agent_attrs"),
+                req.get("author_name", "Someone"),
+            )
+            for req in requests
+        ]
+        try:
+            outputs = self.llm.generate(prompts, self.sampling_params)
+            return [self._clip_commentary(output.outputs[0].text) for output in outputs]
+        except Exception as exc:
+            raise RuntimeError(f"vLLM batch share commentary generation failed: {exc}") from exc
+
+    @staticmethod
+    def _clip_commentary(text: str) -> str:
+        commentary = text.strip()
+        if len(commentary) > 200:
+            commentary = commentary[:197] + "..."
+        return commentary
+
+    def _share_commentary_prompt(self, cluster_id, post_content, agent_attrs, author_name) -> str:
         persona = self._build_persona(cluster_id, agent_attrs)
         toxicity = agent_attrs.get("toxicity", "no") if agent_attrs else "no"
         memory_blocks = self._memory_blocks(agent_attrs)
@@ -1770,18 +1802,47 @@ class VLLMService:
                 reply_cues=memory_blocks["reply_cues"],
             )
 
-        prompt = self._format_prompt(system_msg, user_msg)
+        return self._format_prompt(system_msg, user_msg)
 
+    @staticmethod
+    def _search_opinion_instruction(agent_attrs) -> str:
+        if not agent_attrs or not agent_attrs.get("post_topics"):
+            return ""
+        opinions = agent_attrs.get("post_opinions", {})
+        parts = [f"{t}: {opinions[t]}" for t in agent_attrs["post_topics"] if t in opinions]
+        if not parts:
+            return ""
+        return (
+            f" Your opinions on the discussed topics: {', '.join(parts)}. "
+            "Consider your viewpoint when deciding how to engage."
+        )
+
+    def decide_crosspost(
+        self, name: str, profile: str, trigger: str, text: str, destinations: str
+    ) -> str:
+        """The raw reply of the model to the cross-post decision; errors propagate to the caller."""
+        message = prompt_store.prompt(
+            "crosspost_decide",
+            name=name,
+            profile=profile,
+            trigger=prompt_store.get("crosspost_decide_publish"),
+            text=text,
+            destinations=destinations,
+        )
+        outputs = self.llm.generate([self._format_prompt("", message)], self.sampling_params)
+        return outputs[0].outputs[0].text.strip()
+
+    def adapt_crosspost(self, dest: str, text: str, source_platform: str = "") -> str:
+        """The agent's post rewritten for another platform; "" when it fails."""
         try:
-            outputs = self.llm.generate([prompt], self.sampling_params)
-            commentary = outputs[0].outputs[0].text.strip()
-
-            if len(commentary) > 200:
-                commentary = commentary[:197] + "..."
-
-            return commentary
+            message = prompt_store.prompt(
+                f"crosspost_adapt_{dest}", source_platform=source_platform, text=text
+            )
+            outputs = self.llm.generate([self._format_prompt("", message)], self.sampling_params)
+            return outputs[0].outputs[0].text.strip()
         except Exception as exc:
-            raise RuntimeError(f"vLLM share commentary generation failed: {exc}") from exc
+            logger.warning(f"cross-post adaptation failed: {exc}")
+            return ""
 
     def annotate_stress_reward_text(
         self,
@@ -2656,7 +2717,11 @@ class VLLMService:
                 f"[vLLM] Starting batch search action decision for {len(requests)} requests"
             )
 
-            system_template = self.prompts_config.get("generate_search_action", {}).get(
+            # The prompt family of the single call; the older key and the built-in text are fallbacks
+            search_config = self.prompts_config.get(
+                "decide_search_action"
+            ) or self.prompts_config.get("generate_search_action", {})
+            system_template = search_config.get(
                 "system_template",
                 prompt_store.get("vllm_service__generate_search_action_batch__1"),
             )
@@ -2676,7 +2741,7 @@ class VLLMService:
                     persona = self._build_persona(cluster_id, agent_attrs)
 
                     # Get user template
-                    user_template = self.prompts_config.get("generate_search_action", {}).get(
+                    user_template = search_config.get(
                         "user_template",
                         prompt_store.get("vllm_service__generate_search_action_batch__2"),
                     )
@@ -2685,7 +2750,7 @@ class VLLMService:
                     prompt_text = user_template.format(
                         persona=persona,
                         post_content=post_content,
-                    )
+                    ) + self._search_opinion_instruction(agent_attrs)
 
                     prompt = self._format_prompt(system_template, prompt_text)
                     prompts.append(prompt)
@@ -2706,13 +2771,13 @@ class VLLMService:
 
             # Parse results
             results = []
-            valid_actions = {"COMMENT", "SHARE", "LIKE", "LOVE", "LAUGH", "ANGRY", "SAD", "IGNORE"}
+            valid_actions = ("COMMENT", "SHARE", "LOVE", "LIKE", "LAUGH", "ANGRY", "SAD", "IGNORE")
             for output in outputs:
                 response = output.outputs[0].text.strip().upper()
-                # Extract first valid action from response
+                # Whole tokens in a fixed order, as in the single call ("DISLIKE" is not "LIKE")
                 action = "IGNORE"  # default
                 for valid_action in valid_actions:
-                    if valid_action in response:
+                    if protocol_tokens.has_token(response, getattr(protocol_tokens, valid_action)):
                         action = valid_action
                         break
                 results.append(action)
