@@ -47,6 +47,8 @@ REACTION_OUTPUT_TOKENS = 5  # Simple reaction outputs (LIKE, LOVE, etc.)
 LLM_BATCH_TIMEOUT_SECONDS = 60.0
 LLM_BATCH_TIMEOUT_SECONDS_MAX = 300.0
 VLLM_BATCH_MAX_CHUNK_SIZE = 8
+# Emotion and opinion requests are short: they travel in larger chunks
+VLLM_BATCH_MIN_ANNOTATION_CHUNK_SIZE = 64
 VLLM_BATCH_RETRY_ATTEMPTS = 3
 VLLM_BATCH_RETRY_INITIAL_DELAY = 1.5
 VLLM_BATCH_RETRY_MAX_DELAY = 12.0
@@ -75,6 +77,7 @@ class BatchProcessor:
         perspective_api_key: Optional[str],
         logger: logging.Logger,
         cost_tracker: Optional[CostTracker] = None,
+        batch_chunk_size: Optional[int] = None,
     ):
         """
         Initialize the BatchProcessor.
@@ -89,6 +92,7 @@ class BatchProcessor:
             perspective_api_key: API key for Perspective API
             logger: Logger instance
             cost_tracker: Optional CostTracker for monitoring LLM usage
+            batch_chunk_size: Requests per batch call (``llm.batch_chunk_size``, default 8)
         """
         self.server = server
         self.client_id = client_id
@@ -107,6 +111,13 @@ class BatchProcessor:
         )  # Add retry logic
         self.response_parser = ResponseParser(logger=logger)
         self.cost_tracker = cost_tracker  # Optional cost tracking
+        try:
+            self.batch_chunk_size = max(1, int(batch_chunk_size or VLLM_BATCH_MAX_CHUNK_SIZE))
+        except (TypeError, ValueError):
+            logger.warning(f"Invalid llm.batch_chunk_size: {batch_chunk_size!r}; using the default")
+            self.batch_chunk_size = VLLM_BATCH_MAX_CHUNK_SIZE
+        # Pool position that the next batch call has to use (None: route by agent)
+        self._actor_slot: Optional[int] = None
         self._username_validity_cache = {}
 
     def _get_llm_actor(self, agent_id: Optional[str] = None):
@@ -124,6 +135,8 @@ class BatchProcessor:
         """
         # Check class name to avoid issues with Mock objects (YClient pattern)
         if self.llm.__class__.__name__ in ("LLMLoadBalancer", "LLMActorPool"):
+            if getattr(self, "_actor_slot", None) is not None:
+                return self.llm.get_live_actor_at(self._actor_slot)
             if hasattr(self.llm, "get_live_actor_for_agent"):
                 if agent_id is None:
                     return self.llm.get_live_actor_for_agent("batch")
@@ -198,6 +211,23 @@ class BatchProcessor:
             if ready:
                 return ray.get(ready[0])
 
+    def _actor_count(self) -> int:
+        """Number of LLM actors that can work at the same time."""
+        if self.llm.__class__.__name__ in ("LLMLoadBalancer", "LLMActorPool"):
+            count = getattr(self.llm, "num_actors", None)
+            if count is None:
+                count = len(self.llm.get_all_actors())
+            return max(1, int(count))
+        return 1
+
+    def _submit_to_slot(self, slot: int, call: Callable[[], Any]) -> Any:
+        """Run a batch call against the actor at position ``slot`` of the pool."""
+        self._actor_slot = slot
+        try:
+            return call()
+        finally:
+            self._actor_slot = None
+
     def _resolve_vllm_request_batches(
         self,
         batch_requests: List[Dict[str, Any]],
@@ -205,68 +235,139 @@ class BatchProcessor:
         single_call_fn: Optional[Callable[[Dict[str, Any]], Any]],
         error_message: str,
         timeout_seconds: float,
-        max_chunk_size: int = VLLM_BATCH_MAX_CHUNK_SIZE,
+        max_chunk_size: Optional[int] = None,
+        fallback: Optional[Callable[[], Any]] = None,
     ) -> List[Any]:
-        """Resolve vLLM requests in bounded chunks with retry and backoff."""
+        """
+        Resolve batch requests in bounded chunks with retry and backoff.
+
+        With a pool of actors the list is divided among them and one chunk per actor is sent before
+        the first is awaited; with a single actor the chunks go one after the other. Results keep the
+        order of the requests. A chunk that keeps failing raises, unless ``fallback`` gives the value
+        to use for each of its requests.
+        """
         if not batch_requests:
             return []
 
-        chunks = self._chunk_requests(batch_requests, max_chunk_size)
+        actors = self._actor_count()
+        chunk_size = max_chunk_size or getattr(self, "batch_chunk_size", VLLM_BATCH_MAX_CHUNK_SIZE)
+        if actors > 1:
+            chunk_size = min(chunk_size, -(-len(batch_requests) // actors))
+        chunks = self._chunk_requests(batch_requests, chunk_size)
+
         results: List[Any] = []
         total_chunks = len(chunks)
-        for chunk_index, chunk in enumerate(chunks, 1):
-            chunk_timeout = self._resolve_vllm_batch_timeout(len(chunk))
-            delay = VLLM_BATCH_RETRY_INITIAL_DELAY
-
-            for attempt in range(1, VLLM_BATCH_RETRY_ATTEMPTS + 1):
-                try:
-                    self.logger.info(
-                        f"{error_message}: processing chunk {chunk_index}/{total_chunks} "
-                        f"with {len(chunk)} request(s), attempt {attempt}/{VLLM_BATCH_RETRY_ATTEMPTS}, "
-                        f"timeout={chunk_timeout:.0f}s"
-                    )
-                    batch_future = batch_call_fn(chunk)
-                    chunk_results = self._resolve_batch_future(
-                        batch_future, error_message, timeout_seconds=chunk_timeout
-                    )
-                    if not isinstance(chunk_results, list):
-                        chunk_results = [chunk_results]
-                    results.extend(chunk_results)
-                    break
-                except Exception as exc:
-                    if len(chunk) == 1 and single_call_fn is not None:
-                        self.logger.warning(
-                            f"{error_message} failed for a single request: {exc}. "
-                            "Retrying with the direct single-request path."
+        in_flight: Dict[int, Any] = {}
+        for index, chunk in enumerate(chunks):
+            # One chunk per actor is in flight
+            if actors > 1 and index % actors == 0:
+                for ahead in range(index, min(index + actors, total_chunks)):
+                    try:
+                        in_flight[ahead] = self._submit_to_slot(
+                            ahead % actors, lambda c=chunks[ahead]: batch_call_fn(c)
                         )
-                        single_future = single_call_fn(chunk[0])
-                        single_result = self._resolve_batch_future(
-                            single_future,
-                            f"{error_message} single-request fallback",
-                            timeout_seconds=LLM_BATCH_TIMEOUT_SECONDS_MAX,
-                        )
-                        if isinstance(single_result, list):
-                            results.extend(single_result)
-                        else:
-                            results.append(single_result)
-                        break
-
-                    if attempt < VLLM_BATCH_RETRY_ATTEMPTS:
-                        self.logger.warning(
-                            f"{error_message} failed for chunk {chunk_index}/{total_chunks} "
-                            f"on attempt {attempt}: {exc}. Retrying in {delay:.1f}s"
-                        )
-                        time.sleep(delay)
-                        delay = min(delay * 2.0, VLLM_BATCH_RETRY_MAX_DELAY)
-                        continue
-
-                    self.logger.error(
-                        f"{error_message} failed for chunk {chunk_index}/{total_chunks} "
-                        f"after {VLLM_BATCH_RETRY_ATTEMPTS} attempts: {exc}"
+                    except Exception as exc:
+                        self.logger.warning(f"{error_message}: could not send a chunk: {exc}")
+            try:
+                results.extend(
+                    self._resolve_chunk(
+                        chunk,
+                        index + 1,
+                        total_chunks,
+                        batch_call_fn,
+                        single_call_fn,
+                        error_message,
+                        slot=index % actors if actors > 1 else None,
+                        pending=in_flight.pop(index, None),
                     )
+                )
+            except Exception:
+                if fallback is None:
                     raise
+                results.extend(fallback() for _ in chunk)
 
         return results
+
+    def _resolve_chunk(
+        self,
+        chunk: List[Dict[str, Any]],
+        chunk_index: int,
+        total_chunks: int,
+        batch_call_fn: Callable[[List[Dict[str, Any]]], Any],
+        single_call_fn: Optional[Callable[[Dict[str, Any]], Any]],
+        error_message: str,
+        slot: Optional[int] = None,
+        pending: Any = None,
+    ) -> List[Any]:
+        """One chunk, retried with backoff; ``pending`` is its already submitted first attempt."""
+        chunk_timeout = self._resolve_vllm_batch_timeout(len(chunk))
+        delay = VLLM_BATCH_RETRY_INITIAL_DELAY
+
+        def send(call):
+            return call() if slot is None else self._submit_to_slot(slot, call)
+
+        for attempt in range(1, VLLM_BATCH_RETRY_ATTEMPTS + 1):
+            try:
+                self.logger.info(
+                    f"{error_message}: processing chunk {chunk_index}/{total_chunks} "
+                    f"with {len(chunk)} request(s), attempt {attempt}/{VLLM_BATCH_RETRY_ATTEMPTS}, "
+                    f"timeout={chunk_timeout:.0f}s"
+                )
+                if pending is not None:
+                    batch_future, pending = pending, None
+                else:
+                    batch_future = send(lambda: batch_call_fn(chunk))
+                chunk_results = self._resolve_batch_future(
+                    batch_future, error_message, timeout_seconds=chunk_timeout
+                )
+                if not isinstance(chunk_results, list):
+                    chunk_results = [chunk_results]
+                return chunk_results
+            except Exception as exc:
+                if len(chunk) == 1 and single_call_fn is not None:
+                    self.logger.warning(
+                        f"{error_message} failed for a single request: {exc}. "
+                        "Retrying with the direct single-request path."
+                    )
+                    single_result = self._resolve_batch_future(
+                        send(lambda: single_call_fn(chunk[0])),
+                        f"{error_message} single-request fallback",
+                        timeout_seconds=LLM_BATCH_TIMEOUT_SECONDS_MAX,
+                    )
+                    return single_result if isinstance(single_result, list) else [single_result]
+
+                if attempt < VLLM_BATCH_RETRY_ATTEMPTS:
+                    self.logger.warning(
+                        f"{error_message} failed for chunk {chunk_index}/{total_chunks} "
+                        f"on attempt {attempt}: {exc}. Retrying in {delay:.1f}s"
+                    )
+                    time.sleep(delay)
+                    delay = min(delay * 2.0, VLLM_BATCH_RETRY_MAX_DELAY)
+                    continue
+
+                self.logger.error(
+                    f"{error_message} failed for chunk {chunk_index}/{total_chunks} "
+                    f"after {VLLM_BATCH_RETRY_ATTEMPTS} attempts: {exc}"
+                )
+                raise
+
+    def _annotation_chunk_size(self) -> int:
+        return max(
+            VLLM_BATCH_MIN_ANNOTATION_CHUNK_SIZE,
+            getattr(self, "batch_chunk_size", VLLM_BATCH_MAX_CHUNK_SIZE),
+        )
+
+    def _batch_emotions(self, texts: List[str], error_message: str) -> List[Any]:
+        """Emotions of several texts; a failing chunk leaves only its own texts without them."""
+        return self._resolve_vllm_request_batches(
+            batch_requests=texts,
+            batch_call_fn=lambda chunk: self._get_llm_actor().extract_emotions_batch.remote(chunk),
+            single_call_fn=None,
+            error_message=error_message,
+            timeout_seconds=LLM_BATCH_TIMEOUT_SECONDS,
+            max_chunk_size=self._annotation_chunk_size(),
+            fallback=list,
+        )
 
     def _is_vllm_backend(self) -> bool:
         """
@@ -1840,10 +1941,8 @@ class BatchProcessor:
                     self.logger.info(
                         f"Batch extracting emotions for {len(texts_for_emotions)} read comment texts"
                     )
-                    batch_future = llm_actor.extract_emotions_batch.remote(texts_for_emotions)
-                    results = self._resolve_batch_future(
-                        batch_future,
-                        "vLLM batch emotion extraction for read comments",
+                    results = self._batch_emotions(
+                        texts_for_emotions, "vLLM batch emotion extraction for read comments"
                     )
                     # Update actions with extracted emotions
                     for i, emotions in enumerate(results):
@@ -2189,8 +2288,7 @@ class BatchProcessor:
                 )
 
                 # Call batch emotion extraction
-                batch_future = llm_actor.extract_emotions_batch.remote(texts)
-                results = self._resolve_batch_future(batch_future, "vLLM batch emotion extraction")
+                results = self._batch_emotions(texts, "vLLM batch emotion extraction")
 
                 self.logger.info(f"Successfully batch extracted emotions for {len(results)} texts")
             else:
@@ -2382,8 +2480,16 @@ class BatchProcessor:
             self.logger.info(
                 f"Batch evaluating {len(batch_requests)} LLM opinion interactions with vLLM"
             )
-            batch_future = llm_actor.evaluate_opinion_batch.remote(batch_requests)
-            responses = self._resolve_batch_future(batch_future, "vLLM batch opinion evaluation")
+            responses = self._resolve_vllm_request_batches(
+                batch_requests=batch_requests,
+                batch_call_fn=lambda chunk: self._get_llm_actor().evaluate_opinion_batch.remote(
+                    chunk
+                ),
+                single_call_fn=None,
+                error_message="vLLM batch opinion evaluation",
+                timeout_seconds=LLM_BATCH_TIMEOUT_SECONDS,
+                max_chunk_size=self._annotation_chunk_size(),
+            )
 
             for i, response in enumerate(responses):
                 mapping = request_mappings[i]

@@ -505,6 +505,7 @@ class SimulationClient:
             perspective_api_key=self.perspective_api_key,
             logger=self.logger,
             cost_tracker=self.cost_tracker,  # Phase 3: Pass cost tracker
+            batch_chunk_size=(self.simulation_config.get("llm") or {}).get("batch_chunk_size"),
         )
 
         # Initialize LifecycleManager
