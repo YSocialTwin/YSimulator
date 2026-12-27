@@ -782,6 +782,10 @@ class BatchProcessor:
                     post_id, context.get("max_thread_length", 5), client_id=self.client_id
                 )
             )
+            if context.get("reply_memory"):
+                request["agent_attrs"] = context["reply_memory"](
+                    dict(request["agent_attrs"] or {}), author_name, request["thread_context"]
+                )
         return request
 
     @staticmethod

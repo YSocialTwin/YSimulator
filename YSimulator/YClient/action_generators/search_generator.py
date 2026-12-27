@@ -140,6 +140,11 @@ class SearchGenerator(BaseActionGenerator):
                     "max_length_thread_reading", 5
                 ),
             }
+            if self.context.memory_manager:
+                # Applied only if the decision is to comment, when author and thread are known
+                search_context["reply_memory"] = self._reply_memory_for(
+                    agent, target_post, post_data
+                )
 
             # Check if vLLM batching should be used
             if _should_use_vllm_batching(self.context.llm):
@@ -208,3 +213,21 @@ class SearchGenerator(BaseActionGenerator):
             result.metadata["action_type"] = action.action_type
 
         return result
+
+    def _reply_memory_for(self, agent, target_post, post_data):
+        memory, day, slot = self.context.memory_manager, self.context.day, self.context.slot
+
+        def apply(attrs, author_name, thread_context):
+            return memory.apply_reply_memory(
+                agent.id,
+                attrs,
+                target_post_id=target_post,
+                target_post_data=post_data,
+                author_name=author_name,
+                thread_context=thread_context,
+                day=day,
+                slot=slot,
+                mode="comment",
+            )
+
+        return apply

@@ -39,6 +39,7 @@ class SecondaryFollowProcessor:
         llm_manager,
         probability_of_secondary_follow: float,
         probability_of_follow_back: float = 0.0,
+        agent_attrs_lookup=None,
     ):
         """
         Initialize the SecondaryFollowProcessor.
@@ -56,6 +57,8 @@ class SecondaryFollowProcessor:
         self.llm_manager = llm_manager
         self.probability_of_secondary_follow = probability_of_secondary_follow
         self.probability_of_follow_back = probability_of_follow_back
+        # agent_id -> attributes for the persona of the follow prompt
+        self.agent_attrs_lookup = agent_attrs_lookup
 
     def process_secondary_follows(
         self,
@@ -104,8 +107,16 @@ class SecondaryFollowProcessor:
 
             if is_llm_agent:
                 # LLM-based: Ask LLM whether to follow/unfollow based on post content
+                author = ray.get(self.server.get_user.remote(author_id, client_id=self.client_id))
                 future = self.llm_manager.generate_secondary_follow_decision(
-                    cluster_id, post_content, is_following, agent_id
+                    cluster_id,
+                    post_content,
+                    is_following,
+                    agent_id,
+                    agent_attrs=(
+                        self.agent_attrs_lookup(agent_id) if self.agent_attrs_lookup else None
+                    ),
+                    author_username=(author or {}).get("username"),
                 )
                 pending_secondary_follow_llm.append(
                     (agent_id, cluster_id, author_id, is_following, future)

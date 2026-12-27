@@ -8,6 +8,7 @@ The interface is designed to be compatible with the existing LLMService pattern.
 
 import logging
 import os
+import random
 from typing import Any, Dict, List, Optional, Tuple
 
 import ray
@@ -1168,6 +1169,11 @@ class VLLMService:
                             topic_instruction = f" You MUST write about the topic: {topic}."
                         else:
                             topic_instruction = ""
+                        post_style = self._memory_blocks(agent_attrs)["post_style"]
+                        if post_style:
+                            topic_instruction += prompt_store.prompt(
+                                "llm_service__generate_post__2", post_style=post_style
+                            )
 
                         user_msg = user_template.format(
                             persona=persona,
@@ -1178,6 +1184,10 @@ class VLLMService:
                         )
                         if system_messages_block:
                             user_msg += f"\n\n{system_messages_block}"
+
+                        stress_block = _stress_prompt_block(agent_attrs)
+                        if stress_block:
+                            user_msg += f"\n\n{stress_block}"
 
                         # Create formatted prompt
                         prompt = self._format_prompt(system_msg, user_msg)
@@ -1381,6 +1391,10 @@ class VLLMService:
                         )
                         + opinion_instruction
                     )
+
+                    browse_context = self._memory_blocks(agent_attrs)["browse_context"]
+                    if browse_context:
+                        user_msg += f"\n\nBrowsing memory:\n{browse_context}"
 
                     # Create formatted prompt
                     prompt = self._format_prompt(system_msg, user_msg)
@@ -1632,6 +1646,18 @@ class VLLMService:
                         user_msg += opinion_instruction
                     if system_messages_block:
                         user_msg += f"\n\n{system_messages_block}"
+
+                    stress_block = _stress_prompt_block(agent_attrs)
+                    if stress_block:
+                        user_msg += f"\n\n{stress_block}"
+                    memory_blocks = self._memory_blocks(agent_attrs)
+                    if memory_blocks["reply_context"]:
+                        user_msg += f"\n\nMemory context:\n{memory_blocks['reply_context']}"
+                    if memory_blocks["reply_cues"]:
+                        user_msg += prompt_store.prompt(
+                            "llm_service__generate_comment__2",
+                            reply_cues=memory_blocks["reply_cues"],
+                        )
 
                     # Create formatted prompt
                     prompt = self._format_prompt(system_msg, user_msg)
@@ -1942,20 +1968,36 @@ class VLLMService:
         except Exception as exc:
             raise RuntimeError(f"vLLM read reaction generation failed: {exc}") from exc
 
-    def generate_follow_decision(self, cluster_id: int, candidate_users: list) -> str:
-        """Decide whether to follow one of the suggested users."""
+    def generate_follow_decision(
+        self,
+        cluster_id: int,
+        candidate_users: list,
+        agent_attrs: dict = None,
+        target_user: dict = None,
+    ) -> str:
+        """
+        Decide whether to follow a suggested user, with the ``decide_follow`` prompt.
+
+        Returns the id of the user to follow, or None. Without that prompt (or without the
+        profile of the target) a random candidate is followed with the configured probability.
+        """
         if not candidate_users:
             return None
 
-        follow_config = self.prompts_config.get("generate_follow_decision", {})
-        follow_probability = follow_config.get("follow_probability", 0.7)
-
-        import random
-
-        if random.random() < follow_probability:
-            return random.choice(candidate_users)
-        else:
+        template = self.prompts_config.get("decide_follow", {})
+        if not template.get("user_template") or not target_user:
+            follow_config = self.prompts_config.get("generate_follow_decision", {})
+            if random.random() < follow_config.get("follow_probability", 0.7):
+                return random.choice(candidate_users)
             return None
+
+        answer = self._ask_follow_prompt(
+            template,
+            persona=self._build_persona(cluster_id, agent_attrs),
+            target_username=target_user.get("username") or "unknown",
+            target_archetype=target_user.get("archetype") or "regular user",
+        )
+        return target_user["id"] if protocol_tokens.has_token(answer, protocol_tokens.YES) else None
 
     def decide_search_action(
         self, cluster_id: int, post_content: str, agent_attrs: dict = None
@@ -1985,11 +2027,15 @@ class VLLMService:
         if system_template is None or user_template is None:
             raise KeyError("decide_search_action prompts not configured in llm_prompts.json")
 
-        system_msg = system_template.format(persona=persona)
-        user_msg = user_template.format(post_content=post_content)
+        system_msg = system_template.format(persona=persona, post_content=post_content)
+        user_msg = user_template.format(persona=persona, post_content=post_content)
 
         if opinion_instruction:
             user_msg += opinion_instruction
+
+        browse_context = self._memory_blocks(agent_attrs)["browse_context"]
+        if browse_context:
+            user_msg += f"\n\nBrowsing memory:\n{browse_context}"
 
         prompt = self._format_prompt(system_msg, user_msg)
 
@@ -2019,23 +2065,53 @@ class VLLMService:
             raise RuntimeError(f"vLLM search action generation failed: {exc}") from exc
 
     def generate_secondary_follow_decision(
-        self, cluster_id: int, post_content: str, is_currently_following: bool
+        self,
+        cluster_id: int,
+        post_content: str,
+        is_currently_following: bool,
+        agent_attrs: dict = None,
+        author_username: str = None,
     ) -> str:
-        """Decide whether to follow or unfollow a post author based on interaction."""
-        follow_config = self.prompts_config.get("generate_secondary_follow_decision", {})
-        follow_prob = follow_config.get("follow_probability_when_not_following", 0.3)
-        unfollow_prob = follow_config.get("unfollow_probability_when_following", 0.1)
-
-        import random
-
-        if not is_currently_following:
-            if random.random() < follow_prob:
-                return "follow"
-        else:
-            if random.random() < unfollow_prob:
+        """
+        Decide whether to follow or unfollow the author of a post, with the
+        ``decide_secondary_follow`` prompt. Returns "follow", "unfollow" or "no_change".
+        Without that prompt the configured probabilities are used.
+        """
+        template = self.prompts_config.get("decide_secondary_follow", {})
+        if not template.get("user_template"):
+            follow_config = self.prompts_config.get("generate_secondary_follow_decision", {})
+            if not is_currently_following:
+                if random.random() < follow_config.get(
+                    "follow_probability_when_not_following", 0.3
+                ):
+                    return "follow"
+            elif random.random() < follow_config.get("unfollow_probability_when_following", 0.1):
                 return "unfollow"
+            return "no_change"
 
+        answer = self._ask_follow_prompt(
+            template,
+            persona=self._build_persona(cluster_id, agent_attrs),
+            post_content=post_content,
+            author_username=author_username or "unknown",
+        )
+        if protocol_tokens.has_token(answer, "UNFOLLOW"):
+            return "unfollow"
+        if protocol_tokens.has_token(answer, "FOLLOW"):
+            return "follow"
         return "no_change"
+
+    def _ask_follow_prompt(self, template: dict, **values) -> str:
+        """The answer of the model to a follow prompt, "" when it cannot be asked."""
+        try:
+            system_msg = (template.get("system_template") or "").format(**values)
+            user_msg = template["user_template"].format(**values)
+            prompt = self._format_prompt(system_msg, user_msg)
+            outputs = self.llm.generate([prompt], self.sampling_params)
+            return outputs[0].outputs[0].text.strip()
+        except Exception as exc:
+            logger.warning(f"follow decision failed: {exc}")
+            return ""
 
     def generate_reciprocal_follow_decision(
         self, cluster_id: int, source_agent_profile, action: str, agent_attrs: dict = None
@@ -2751,6 +2827,9 @@ class VLLMService:
                         persona=persona,
                         post_content=post_content,
                     ) + self._search_opinion_instruction(agent_attrs)
+                    browse_context = self._memory_blocks(agent_attrs)["browse_context"]
+                    if browse_context:
+                        prompt_text += f"\n\nBrowsing memory:\n{browse_context}"
 
                     prompt = self._format_prompt(system_template, prompt_text)
                     prompts.append(prompt)

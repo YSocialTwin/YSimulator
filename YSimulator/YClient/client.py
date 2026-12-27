@@ -548,6 +548,7 @@ class SimulationClient:
             llm_manager=self.llm_manager,
             probability_of_secondary_follow=self.probability_of_secondary_follow,
             probability_of_follow_back=self.probability_of_follow_back,
+            agent_attrs_lookup=self._follow_prompt_attrs,
         )
 
         # Initialize Simulator
@@ -1192,6 +1193,11 @@ class SimulationClient:
         Delegates to agent_manager.
         """
         self.agent_manager.update_round_info(current_day, current_hour)
+
+    def _follow_prompt_attrs(self, agent_id) -> Optional[dict]:
+        """Attributes of an agent for the persona of a follow prompt (None if unknown)."""
+        profile = self._crosspost_profile(agent_id)
+        return self._extract_agent_attrs(profile) if profile is not None else None
 
     def _extract_agent_attrs(self, agent) -> dict:
         """

@@ -892,32 +892,36 @@ class LLMService:
             # Fallback if LLM fails
             return DEFAULT_FALLBACK_REACTION
 
-    def generate_follow_decision(self, cluster_id: int, candidate_users: list) -> str:
+    def generate_follow_decision(
+        self,
+        cluster_id: int,
+        candidate_users: list,
+        agent_attrs: dict = None,
+        target_user: dict = None,
+    ) -> str:
         """
-        Decide whether to follow one of the suggested users.
+        Decide whether to follow a suggested user, with the ``decide_follow`` prompt.
 
-        This method is called remotely via Ray actor for the follow action.
-
-        Args:
-            cluster_id: Cluster/persona ID of the agent
-            candidate_users: List of user IDs that could be followed
-
-        Returns:
-            str: User ID to follow, or None to skip following
+        Returns the id of the user to follow, or None. Without that prompt (or without the
+        profile of the target) a random candidate is followed with the configured probability.
         """
-        # If no candidates, return None
         if not candidate_users:
             return None
 
-        # Get follow probability from configuration
-        follow_config = self.prompts_config.get("generate_follow_decision", {})
-        follow_probability = follow_config.get("follow_probability", 0.7)
+        template = self.prompts_config.get("decide_follow", {})
+        if not template.get("user_template") or not target_user:
+            follow_config = self.prompts_config.get("generate_follow_decision", {})
+            if random.random() < follow_config.get("follow_probability", 0.7):
+                return random.choice(candidate_users)
+            return None
 
-        # Simple heuristic: follow with configured probability
-        if random.random() < follow_probability:
-            return random.choice(candidate_users)
-        else:
-            return None  # Skip following this time
+        answer = self._ask_follow_prompt(
+            template,
+            persona=self._build_persona(cluster_id, agent_attrs),
+            target_username=target_user.get("username") or "unknown",
+            target_archetype=target_user.get("archetype") or "regular user",
+        )
+        return target_user["id"] if protocol_tokens.has_token(answer, protocol_tokens.YES) else None
 
     def decide_search_action(
         self, cluster_id: int, post_content: str, agent_attrs: dict = None
@@ -1010,37 +1014,54 @@ class LLMService:
             return DEFAULT_FALLBACK_REACTION
 
     def generate_secondary_follow_decision(
-        self, cluster_id: int, post_content: str, is_currently_following: bool
+        self,
+        cluster_id: int,
+        post_content: str,
+        is_currently_following: bool,
+        agent_attrs: dict = None,
+        author_username: str = None,
     ) -> str:
         """
-        Decide whether to follow or unfollow a post author based on interaction.
-
-        This method is called after an agent has read or commented on a post,
-        to determine if they want to establish or break a social tie with the author.
-
-        Args:
-            cluster_id: Cluster/persona ID of the agent
-            post_content: Content of the post the agent interacted with
-            is_currently_following: Whether the agent currently follows the author
-
-        Returns:
-            str: Decision - "follow", "unfollow", or "no_change"
+        Decide whether to follow or unfollow the author of a post, with the
+        ``decide_secondary_follow`` prompt. Returns "follow", "unfollow" or "no_change".
+        Without that prompt the configured probabilities are used.
         """
-        # Get follow decision probabilities from configuration
-        follow_config = self.prompts_config.get("generate_secondary_follow_decision", {})
-        follow_prob = follow_config.get("follow_probability_when_not_following", 0.3)
-        unfollow_prob = follow_config.get("unfollow_probability_when_following", 0.1)
-
-        if not is_currently_following:
-            # Not following yet, consider following
-            if random.random() < follow_prob:
-                return "follow"
-        else:
-            # Already following, consider unfollowing
-            if random.random() < unfollow_prob:
+        template = self.prompts_config.get("decide_secondary_follow", {})
+        if not template.get("user_template"):
+            follow_config = self.prompts_config.get("generate_secondary_follow_decision", {})
+            if not is_currently_following:
+                if random.random() < follow_config.get(
+                    "follow_probability_when_not_following", 0.3
+                ):
+                    return "follow"
+            elif random.random() < follow_config.get("unfollow_probability_when_following", 0.1):
                 return "unfollow"
+            return "no_change"
 
+        answer = self._ask_follow_prompt(
+            template,
+            persona=self._build_persona(cluster_id, agent_attrs),
+            post_content=post_content,
+            author_username=author_username or "unknown",
+        )
+        if protocol_tokens.has_token(answer, "UNFOLLOW"):
+            return "unfollow"
+        if protocol_tokens.has_token(answer, "FOLLOW"):
+            return "follow"
         return "no_change"
+
+    def _ask_follow_prompt(self, template: dict, **values) -> str:
+        """The answer of the model to a follow prompt, "" when it cannot be asked."""
+        try:
+            system_msg = (template.get("system_template") or "").format(**values)
+            user_msg = template["user_template"].format(**values)
+            # Values are passed as variables: braces in a post must not be read as a template
+            prompt = ChatPromptTemplate.from_messages([("system", "{system}"), ("user", "{user}")])
+            chain = prompt | self.llm | StrOutputParser()
+            return chain.invoke({"system": system_msg, "user": user_msg}).strip()
+        except Exception as exc:
+            logger.warning(f"follow decision failed: {exc}")
+            return ""
 
     def generate_reciprocal_follow_decision(
         self, cluster_id: int, source_agent_profile, action: str, agent_attrs: dict = None

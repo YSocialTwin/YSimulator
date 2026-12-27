@@ -292,6 +292,8 @@ class LLMManager:
         post_content: str,
         is_currently_following: bool,
         agent_id: Optional[str] = None,
+        agent_attrs: Optional[dict] = None,
+        author_username: Optional[str] = None,
     ) -> Any:
         """
         Decide whether to follow/unfollow post author as secondary follow using the LLM.
@@ -310,7 +312,7 @@ class LLMManager:
         )
         llm_actor = _get_llm_actor_for_manager(self.llm, agent_id)
         return llm_actor.generate_secondary_follow_decision.remote(
-            cluster_id, post_content, is_currently_following
+            cluster_id, post_content, is_currently_following, agent_attrs, author_username
         )
 
     def generate_reciprocal_follow_decision(

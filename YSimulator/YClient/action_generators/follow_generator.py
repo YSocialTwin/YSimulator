@@ -6,6 +6,8 @@ This module generates FOLLOW actions where agents follow other users.
 
 import random
 
+import ray
+
 from YSimulator.YClient.action_generators.base_generator import (
     ActionGeneratorResult,
     BaseActionGenerator,
@@ -99,8 +101,24 @@ class FollowGenerator(BaseActionGenerator):
 
         if agent_type == "llm":
             # LLM: Ask to decide which user to follow
+            target_id = random.choice(suggested_users)
+            profile = ray.get(
+                self.context.server.get_user.remote(target_id, client_id=self.context.client_id)
+            )
+            target_user = None
+            if profile:
+                target_user = {
+                    "id": target_id,
+                    "username": profile.get("username"),
+                    "archetype": profile.get("archetype"),
+                }
             future = generate_llm_follow_async(
-                self.context.llm, agent.cluster, suggested_users, agent.id
+                self.context.llm,
+                agent.cluster,
+                suggested_users,
+                agent.id,
+                self._extract_agent_attrs(agent),
+                target_user,
             )
             # Store pending call: (agent_id, cluster_id, future)
             result.pending_llm_calls.append((agent.id, agent.cluster, future))

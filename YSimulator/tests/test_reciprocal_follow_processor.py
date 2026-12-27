@@ -101,6 +101,8 @@ def test_process_secondary_follows_resolves_llm_follow_decision(monkeypatch):
     llm_manager = MagicMock()
     llm_manager.generate_secondary_follow_decision.return_value = "llm-follow"
     server = _ServerStub(["follow-check"])
+    server.get_user = MagicMock()
+    server.get_user.remote.return_value = {"username": "author"}
     processor = SecondaryFollowProcessor(
         server=server,
         client_id="client-1",

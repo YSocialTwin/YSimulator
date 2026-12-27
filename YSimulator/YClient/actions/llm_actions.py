@@ -277,6 +277,8 @@ def generate_llm_follow_async(
     cluster_id: int,
     candidate_users: List[Dict[str, Any]],
     agent_id: Optional[str] = None,
+    agent_attrs: Optional[dict] = None,
+    target_user: Optional[dict] = None,
 ) -> ray.ObjectRef:
     """
     Initiate async LLM follow decision.
@@ -305,7 +307,11 @@ def generate_llm_follow_async(
             actions.append(ActionDTO(agent_id, cluster_id, "FOLLOW", target_user_id=target_user))
     """
     llm_actor = _get_llm_actor(llm_handle, agent_id)
-    return llm_actor.generate_follow_decision.remote(cluster_id, candidate_users)
+    if target_user is None:
+        return llm_actor.generate_follow_decision.remote(cluster_id, candidate_users)
+    return llm_actor.generate_follow_decision.remote(
+        cluster_id, candidate_users, agent_attrs, target_user
+    )
 
 
 def generate_llm_search_action_async(
