@@ -29,6 +29,11 @@ from .base_repository import (
 )
 
 
+def _text(value):
+    """A value read from Redis, with or without ``decode_responses``."""
+    return value.decode() if isinstance(value, bytes) else value
+
+
 class RedisUserRepository(UserRepository):
     """Redis implementation of UserRepository."""
 
@@ -265,9 +270,21 @@ class RedisUserRepository(UserRepository):
 
     def get_inactive_agents(self, current_day: int, inactivity_threshold: int) -> List[str]:
         """Get inactive agents."""
-        # Note: db_middleware.get_inactive_agents requires both current_day and
-        # inactivity_threshold parameters
-        return self.db_middleware.get_inactive_agents(current_day, inactivity_threshold)
+        try:
+            cutoff_day = current_day - inactivity_threshold
+            inactive = []
+            for user_id in self.redis_client.smembers(self._redis_key("user_mgmt", "ids")):
+                user_id = _text(user_id)
+                data = self.redis_client.hgetall(self._redis_key("user_mgmt", user_id))
+                data = {_text(k): _text(v) for k, v in data.items()}
+                last = data.get("last_active_day")
+                # An agent that already left is not inactive: it would churn a second time
+                if last is not None and not data.get("left_on") and int(last) < cutoff_day:
+                    inactive.append(user_id)
+            return inactive
+        except Exception as e:
+            self.logger.error(f"Error getting inactive agents from Redis: {e}")
+            return []
 
 
 class RedisPostRepository(PostRepository):
@@ -837,13 +854,13 @@ class RedisPostRepository(PostRepository):
         """Get mention by ID."""
         try:
             mention_key = self._redis_key("mention", mention_id)
-            mention_data = self.redis.hgetall(mention_key)
+            mention_data = self.redis_client.hgetall(mention_key)
 
             if not mention_data:
                 return None
 
             # Convert bytes to strings
-            mention_dict = {k.decode(): v.decode() for k, v in mention_data.items()}
+            mention_dict = {_text(k): _text(v) for k, v in mention_data.items()}
 
             # Add alias for compatibility
             mention_dict["mentioned_user_id"] = mention_dict.get("user_id", "")

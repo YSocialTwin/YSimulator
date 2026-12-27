@@ -6,6 +6,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
 from sqlalchemy import create_engine
 
 from YSimulator.YClient.simulation.simulator import Simulator
@@ -15,6 +16,10 @@ from YSimulator.YServer.database_adapter import DatabaseServiceAdapter
 from YSimulator.YServer.opinion_dynamics.opinion_handler import OpinionHandler
 from YSimulator.YServer.recommendation.content_recommender import ContentRecommender
 from YSimulator.YServer.recommendation.follow_recommender import FollowRecommender
+from YSimulator.YServer.repositories.redis_repository import (
+    RedisPostRepository,
+    RedisUserRepository,
+)
 from YSimulator.YServer.repositories.sql_repository import SQLUserRepository
 from YSimulator.YServer.server import OrchestratorServer
 
@@ -116,3 +121,17 @@ def test_a_failing_action_does_not_drop_the_following_ones():
     Server.submit_actions(server, "c", actions)
 
     assert server.recent_posts_cache == ["p2"]
+
+
+@pytest.mark.parametrize("raw", [str, str.encode])
+def test_redis_repositories_do_not_use_attributes_they_lack(raw):
+    client = MagicMock()
+    client.smembers.return_value = [raw("idle"), raw("left")]
+    client.hgetall.side_effect = [
+        {raw("last_active_day"): raw("1")},
+        {raw("last_active_day"): raw("1"), raw("left_on"): raw("round-3")},
+        {raw("user_id"): raw("u")},
+    ]
+
+    assert RedisUserRepository(client).get_inactive_agents(100, 5) == ["idle"]
+    assert RedisPostRepository(client).get_mention_by_id("m")["mentioned_user_id"] == "u"

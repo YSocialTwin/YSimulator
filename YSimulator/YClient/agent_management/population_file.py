@@ -6,11 +6,7 @@ from pathlib import Path
 
 from YSimulator.YClient.classes.ray_models import AgentProfile
 
-_FIELDS = (
-    "id username email password leaning user_type age oe co ex ag ne recsys_type frecsys_type "
-    "language education_level joined_on gender nationality profession activity_profile archetype "
-    "cover_image cluster llm toxicity daily_activity_level round_actions is_page"
-).split()
+_FIELDS = ["id", "username", "email", "password", "leaning", "user_type", "age", "oe", "co", "ex", "ag", "ne", "recsys_type", "frecsys_type", "language", "education_level", "joined_on", "gender", "nationality", "profession", "activity_profile", "archetype", "cover_image", "cluster", "llm", "toxicity", "daily_activity_level", "round_actions", "is_page"]
 # Written only when the agent has a value
 _OPTIONAL_FIELDS = ("feed_url", "interests", "opinions", "stubborn_topics", "custom_features")
 
