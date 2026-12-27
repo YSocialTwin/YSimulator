@@ -80,6 +80,9 @@ class DatabaseServiceAdapter:
 
         # Expose necessary attributes for compatibility
         self.use_redis = redis_client is not None
+        # The repositories write posts, follows and opinions to SQL only: Redis caches the
+        # recommendations, and whoever needs the social data has to read it from SQL
+        self.redis_holds_social_data = False
 
     @property
     def engine(self):

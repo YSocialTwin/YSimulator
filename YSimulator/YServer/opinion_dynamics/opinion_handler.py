@@ -143,7 +143,7 @@ class OpinionHandler:
             List of opinion values (floats in [0, 1]) from the agent's neighbors
         """
         try:
-            if self.db.use_redis:
+            if self.db.use_redis and self.db.redis_holds_social_data:
                 return self._get_neighbors_opinions_redis(agent_id, topic_id)
             else:
                 return self._get_neighbors_opinions_sql(agent_id, topic_id)

@@ -96,7 +96,7 @@ class ContentRecommender:
             )
 
             used_fallback = False
-            if self.db.use_redis:
+            if self.db.use_redis and self.db.redis_holds_social_data:
                 result = self._get_recommendations_redis(agent_id, mode, limit, followers_ratio)
                 # Check if result is a tuple (new recommenders with fallback)
                 if isinstance(result, tuple):

@@ -61,7 +61,9 @@ def make_server(gate=None, active=("a",), submitted=("a",)):
             check_barrier_and_should_advance=lambda act, sub: set(act) <= set(sub)
         ),
         client_manager=SimpleNamespace(
-            clear_submitted_clients=Mock(), complete_client=Mock(return_value=True)
+            heartbeat=lambda client_id: True,
+            clear_submitted_clients=Mock(),
+            complete_client=Mock(return_value=True),
         ),
         archetype_manager=SimpleNamespace(should_perform_transitions=lambda d: False),
         _recompute_all_agent_interests=Mock(),

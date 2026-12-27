@@ -576,9 +576,7 @@ def decide(
     """
     if not decision_for(trigger) or ask is None or user_id is None or not str(text or "").strip():
         return None
-    dests = (
-        destinations(user_id) if dests is None else (dests() if callable(dests) else list(dests))
-    )
+    dests = [] if dests is None else (dests() if callable(dests) else list(dests))
     early = _precheck(user_id, text, trigger, own, has_image, dests, round_id, day)
     if early is not None:
         return early

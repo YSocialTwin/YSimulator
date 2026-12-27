@@ -30,7 +30,7 @@ import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from sqlalchemy import func, update
+from sqlalchemy import func, text, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -109,7 +109,7 @@ class SQLUserRepository(UserRepository):
         try:
             session = Session(self.engine)
             try:
-                session.execute("SELECT 1")
+                session.execute(text("SELECT 1"))
                 return True
             finally:
                 session.close()
@@ -402,7 +402,7 @@ class SQLPostRepository(PostRepository):
         try:
             session = Session(self.engine)
             try:
-                session.execute("SELECT 1")
+                session.execute(text("SELECT 1"))
                 return True
             finally:
                 session.close()
@@ -1350,7 +1350,7 @@ class SQLFollowRepository(FollowRepository):
         try:
             session = Session(self.engine)
             try:
-                session.execute("SELECT 1")
+                session.execute(text("SELECT 1"))
                 return True
             finally:
                 session.close()
@@ -1450,7 +1450,7 @@ class SQLInterestRepository(InterestRepository):
         try:
             session = Session(self.engine)
             try:
-                session.execute("SELECT 1")
+                session.execute(text("SELECT 1"))
                 return True
             finally:
                 session.close()
@@ -2055,7 +2055,7 @@ class SQLRecommendationRepository(RecommendationRepository):
         try:
             session = Session(self.engine)
             try:
-                session.execute("SELECT 1")
+                session.execute(text("SELECT 1"))
                 return True
             finally:
                 session.close()
@@ -2184,7 +2184,7 @@ class SQLArticleRepository(ArticleRepository):
         try:
             session = Session(self.engine)
             try:
-                session.execute("SELECT 1")
+                session.execute(text("SELECT 1"))
                 return True
             finally:
                 session.close()
@@ -2576,7 +2576,7 @@ class SQLImageRepository(ImageRepository):
         try:
             session = Session(self.engine)
             try:
-                session.execute("SELECT 1")
+                session.execute(text("SELECT 1"))
                 return True
             finally:
                 session.close()

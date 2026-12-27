@@ -14,6 +14,7 @@ The Simulator coordinates:
 """
 
 import logging
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -27,6 +28,10 @@ from YSimulator.YClient.simulation.batch_processor import BatchProcessor
 from YSimulator.YClient.simulation.lifecycle_manager import LifecycleManager
 from YSimulator.YClient.simulation.round_executor import RoundExecutor
 from YSimulator.YClient.simulation.secondary_follow_processor import SecondaryFollowProcessor
+
+
+# Longest time a slot may take before the client stops declaring itself alive
+MAX_SLOT_SECONDS = 3600
 
 
 class Simulator:
@@ -217,9 +222,12 @@ class Simulator:
         closed_day = None  # last day whose end-of-day operations have run
         active_agents_today = set()  # Set of agent IDs active during current day
         day_started, day_slots = time.time(), 0
+        keep_alive = self._start_keep_alive()
 
         try:
             while True:
+                self._progress_at = time.time()
+
                 # Send heartbeat periodically (configurable interval, default: 5 seconds)
                 if time.time() - last_heartbeat_time > self.heartbeat_interval:
                     ray.get(self.server.heartbeat.remote(self.client_id))
@@ -339,6 +347,7 @@ class Simulator:
                     day_started, day_slots = time.time(), 0
 
         finally:
+            keep_alive.set()
             if completed_successfully:
                 # Notify server that this client has completed all planned activities
                 try:
@@ -355,6 +364,28 @@ class Simulator:
                 self.logger.error(
                     "Client run exited before normal completion; server completion notification skipped"
                 )
+
+    def _start_keep_alive(self) -> threading.Event:
+        """
+        Send heartbeats while a slot is being computed, so that the server does not take a
+        slow client for a dead one. Set the returned event to stop.
+
+        The heartbeats stop when the main loop makes no progress for ``MAX_SLOT_SECONDS``:
+        a client that hangs does not hold the others back forever.
+        """
+        done = threading.Event()
+        self._progress_at = time.time()
+
+        def beat():
+            while not done.wait(self.heartbeat_interval or 5):
+                if time.time() - self._progress_at < MAX_SLOT_SECONDS:
+                    try:
+                        self.server.heartbeat.remote(self.client_id)
+                    except Exception as e:
+                        self.logger.debug(f"Heartbeat failed: {e}")
+
+        threading.Thread(target=beat, name="heartbeat", daemon=True).start()
+        return done
 
     def _load_network_if_available(self):
         """

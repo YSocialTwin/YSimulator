@@ -1262,8 +1262,7 @@ class OrchestratorServer:
             bool: True if successful, False otherwise
         """
         try:
-            success = self.follow_service.add_follow(follow_data)
-            return success
+            return self.db.add_follow(follow_data)
         except Exception as e:
             self.logger.error(
                 f"Error adding follow relationship: {e}",
@@ -1634,7 +1633,8 @@ class OrchestratorServer:
         Returns:
             SimulationInstruction: Instruction with status (WAIT/PROCEED) and current simulation state
         """
-        # Check for stale clients before processing
+        # Who asks is alive: record it before looking for stale clients
+        self.client_manager.heartbeat(client_id)
         self._check_for_stale_clients()
 
         # The federation gate held the round back: ask again (clients poll here while they wait)
@@ -1670,6 +1670,7 @@ class OrchestratorServer:
         """
         start_time = time.time()
         new_ids = []
+        self.client_manager.heartbeat(client_id)
 
         try:
             # Create action context with current simulation state
@@ -1681,29 +1682,37 @@ class OrchestratorServer:
 
             # Process each action through the router
             for act in actions:
-                result = self.action_router.route(act, context)
+                try:  # an action that fails must not drop the ones after it
+                    result = self.action_router.route(act, context)
 
-                # Collect new post IDs from successful results
-                if result.success and result.new_ids:
-                    new_ids.extend(result.new_ids)
-                    # federation (opt-in): the agent chose to cross-post this post
-                    if self._federation_adapter is not None and getattr(act, "crosspost", False):
-                        targets = getattr(act, "crosspost_to", None)
-                        if isinstance(targets, list):
-                            self._federation_adapter.mark_for_export(result.new_ids[0], targets)
-                        else:
-                            self._federation_adapter.mark_for_export(result.new_ids[0])
+                    # Collect new post IDs from successful results
+                    if result.success and result.new_ids:
+                        new_ids.extend(result.new_ids)
+                        # federation (opt-in): the agent chose to cross-post this post
+                        if self._federation_adapter is not None and getattr(
+                            act, "crosspost", False
+                        ):
+                            targets = getattr(act, "crosspost_to", None)
+                            if isinstance(targets, list):
+                                self._federation_adapter.mark_for_export(result.new_ids[0], targets)
+                            else:
+                                self._federation_adapter.mark_for_export(result.new_ids[0])
 
-                if (
-                    result.success
-                    and getattr(act, "stress_reward_target_user_id", None)
-                    and getattr(act, "stress_reward_variations", None)
-                ):
-                    self.set_stress_reward_variations(
-                        str(act.stress_reward_target_user_id),
-                        str(self.current_round_id),
-                        list(act.stress_reward_variations or []),
-                        action_name=getattr(act, "stress_reward_action", None),
+                    if (
+                        result.success
+                        and getattr(act, "stress_reward_target_user_id", None)
+                        and getattr(act, "stress_reward_variations", None)
+                    ):
+                        self.set_stress_reward_variations(
+                            str(act.stress_reward_target_user_id),
+                            str(self.current_round_id),
+                            list(act.stress_reward_variations or []),
+                            action_name=getattr(act, "stress_reward_action", None),
+                        )
+                except Exception as e:
+                    self.logger.error(
+                        f"Error processing {act.action_type} of agent {act.agent_id}: {e}",
+                        extra={"extra_data": {"client_id": client_id, "error": str(e)}},
                     )
 
             # Update recent posts cache

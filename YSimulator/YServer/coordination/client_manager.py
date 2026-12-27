@@ -31,6 +31,7 @@ class ClientManager:
         # Client tracking
         self.registered_clients: Set[str] = set()
         self.completed_clients: Set[str] = set()
+        self.stale_clients: Set[str] = set()  # completed only because they stopped answering
         self.submitted_clients: Set[str] = set()
         self.last_heartbeat: Dict[str, float] = {}
 
@@ -55,6 +56,7 @@ class ClientManager:
         start_time = time.time()
 
         # If this client was previously completed, remove it from completed set
+        self.stale_clients.discard(client_id)
         was_completed = client_id in self.completed_clients
         if was_completed:
             self.completed_clients.remove(client_id)
@@ -109,6 +111,7 @@ class ClientManager:
             bool: True if successfully marked as complete
         """
         if client_id in self.registered_clients:
+            self.stale_clients.discard(client_id)
             self.mark_as_completed(client_id)
 
             self.logger.info(
@@ -132,6 +135,8 @@ class ClientManager:
         """
         Record a heartbeat from a client to indicate it's still alive.
 
+        A client that had been removed as stale takes part in the barrier again.
+
         Args:
             client_id: Unique identifier for the client
 
@@ -140,6 +145,10 @@ class ClientManager:
         """
         if client_id in self.registered_clients:
             self.last_heartbeat[client_id] = time.time()
+            if client_id in self.stale_clients:
+                self.stale_clients.discard(client_id)
+                self.completed_clients.discard(client_id)
+                self.logger.warning(f"[Server] Client {client_id} is back: it was not finished")
             return True
         return False
 
@@ -158,6 +167,7 @@ class ClientManager:
             # Clean up all tracking data for this client
             self.submitted_clients.discard(client_id)
             self.completed_clients.discard(client_id)
+            self.stale_clients.discard(client_id)
             self.last_heartbeat.pop(client_id, None)
 
             self.logger.info(
@@ -236,6 +246,7 @@ class ClientManager:
                 f"(no heartbeat for {time_since_heartbeat:.1f}s)"
             )
             self.mark_as_completed(client_id)
+            self.stale_clients.add(client_id)
 
     def mark_client_submitted(self, client_id: str) -> None:
         """

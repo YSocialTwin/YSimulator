@@ -16,6 +16,13 @@ All notable changes to this project are documented here. The format follows [Kee
   opinions...); the population file did not keep the recommender types and interests of an added
   agent; agents that had already left could churn again, overwriting when they left. The population
   file is now replaced in one step.
+- With Redis enabled, follow suggestions and neighbour opinions were read from Redis, where nothing
+  writes them (already followed users were suggested, no neighbours were found), and the feed ignored
+  the visibility window. They are now read from SQL; Redis still caches the recommendations.
+- A client slower than the stale timeout was marked as finished for good. It now sends heartbeats
+  while it computes a slot, and is waited for again when it answers.
+- A single follow request and the database health check always failed; an action that raised dropped
+  the ones after it.
 - The recommender systems now treat `LOVE` and `LAUGH` as likes, not only `LIKE`. This changes the feeds of runs in which agents use those reactions.
 - HPC frontend: threads and notifications show the reactions of the agents as likes (`LIKE`, `LOVE`, `LAUGH`) or dislikes (`ANGRY`, `SAD`). The stored data is unchanged.
 - With the example prompts, image commentaries, news commentaries without batching and vLLM reads without batching no longer fail on a missing placeholder.

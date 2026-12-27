@@ -50,7 +50,7 @@ class FollowRecommender:
             List of user UUIDs recommended to follow
         """
         try:
-            if self.db.use_redis:
+            if self.db.use_redis and self.db.redis_holds_social_data:
                 suggestions = self._get_suggestions_redis(agent_id, mode, n_neighbors, leaning_bias)
             else:
                 suggestions = self._get_suggestions_sql(agent_id, mode, n_neighbors, leaning_bias)
