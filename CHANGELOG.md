@@ -5,6 +5,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- The recommender systems now treat `LOVE` and `LAUGH` as likes, not only `LIKE`. This changes the feeds of runs in which agents use those reactions.
 - HPC frontend: threads and notifications show the reactions of the agents as likes (`LIKE`, `LOVE`, `LAUGH`) or dislikes (`ANGRY`, `SAD`). The stored data is unchanged.
 - With the example prompts, image commentaries, news commentaries without batching and vLLM reads without batching no longer fail on a missing placeholder.
 - Batch reads recognise `DISLIKE` (saved as `ANGRY`) and the report answers, as single reads do; both became `IGNORE`.

@@ -18,6 +18,7 @@ except ImportError:
     redis = None
 
 from YSimulator.hashtag_text import normalize_hashtag
+from YSimulator.YServer.reaction_types import POSITIVE_REACTIONS
 
 from .base_repository import (
     FollowRepository,
@@ -395,11 +396,11 @@ class RedisPostRepository(PostRepository):
             self.redis_client.hset(key, mapping=redis_data)
 
             # Maintain lightweight indexes used by Redis recommenders.
-            # Only LIKE reactions are considered for recommendation signals.
+            # Only positive reactions are considered for recommendation signals.
             reaction_type = str(interaction_data.get("type", "")).upper()
             post_id = interaction_data.get("post_id")
             user_id = interaction_data.get("user_id")
-            if reaction_type == "LIKE" and post_id and user_id:
+            if reaction_type in POSITIVE_REACTIONS and post_id and user_id:
                 self.redis_client.sadd(self._redis_key("post", post_id) + ":reactions", user_id)
                 self.redis_client.sadd(self._redis_key("user", user_id) + ":likes", post_id)
 

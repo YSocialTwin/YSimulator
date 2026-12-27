@@ -23,6 +23,7 @@ from YSimulator.YServer.classes.models import (
 )
 from YSimulator.YServer.recsys.age_bands import age_band_sql
 from YSimulator.YServer.recsys.ordered_join import ordered_join
+from YSimulator.YServer.reaction_types import LIKE_TYPES
 
 
 def _safe_numeric(value) -> int:
@@ -38,9 +39,6 @@ def _safe_numeric(value) -> int:
 # Constants for hybrid linear ranker (shared with Redis implementation)
 RECENT_AFFINITY_DISCOUNT = 0.5  # Weight for recent interactions (50% of total affinity)
 SIMILAR_USERS_SAMPLE_LIMIT = 100  # Max users to consider for similarity calculation (performance)
-
-# A like is stored as "LIKE" by the agents and as "like" by human and federated accounts
-LIKE_TYPES = ("LIKE", "like")
 
 
 def _from_rounds(session, *columns, then=()):
