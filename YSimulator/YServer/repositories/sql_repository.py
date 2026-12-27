@@ -30,7 +30,7 @@ import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from sqlalchemy import func, text, update
+from sqlalchemy import func, literal_column, text, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -81,8 +81,14 @@ def _latest_opinion(session: Session, agent_id: str, topic_id: str):
     The opinion of the agent on the topic from the latest simulated round.
 
     Round ids are random, so the order is the one of their day and hour. Rows without a round
-    are the oldest. Two rows of the same round have no order: the id only makes it stable.
+    are the oldest. Rows of the same round are ordered as they were written, which SQLite keeps
+    in ``rowid``; other databases have no such column, and there the id only makes it stable.
     """
+    written = (
+        literal_column(f"{Agent_Opinion.__tablename__}.rowid")
+        if session.get_bind().dialect.name == "sqlite"
+        else Agent_Opinion.id
+    )
     return (
         session.query(Agent_Opinion)
         .outerjoin(Round, Agent_Opinion.tid == Round.id)
@@ -90,7 +96,7 @@ def _latest_opinion(session: Session, agent_id: str, topic_id: str):
         .order_by(
             Round.day.desc().nulls_last(),
             Round.hour.desc().nulls_last(),
-            Agent_Opinion.id.desc(),
+            written.desc(),
         )
         .first()
     )

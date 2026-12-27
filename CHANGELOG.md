@@ -23,6 +23,8 @@ All notable changes to this project are documented here. The format follows [Kee
   while it computes a slot, and is waited for again when it answers.
 - A single follow request and the database health check always failed; an action that raised dropped
   the ones after it.
+- Of two opinions written in the same round, the one read back as latest depended on their random
+  ids. With SQLite it is now the one written last.
 - The recommender systems now treat `LOVE` and `LAUGH` as likes, not only `LIKE`. This changes the feeds of runs in which agents use those reactions.
 - HPC frontend: threads and notifications show the reactions of the agents as likes (`LIKE`, `LOVE`, `LAUGH`) or dislikes (`ANGRY`, `SAD`). The stored data is unchanged.
 - With the example prompts, image commentaries, news commentaries without batching and vLLM reads without batching no longer fail on a missing placeholder.

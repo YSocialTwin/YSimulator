@@ -13,8 +13,8 @@ from YSimulator.YClient.agent_management.population_file import write_json
 from YSimulator.YClient.agent_management.population_loader import PopulationLoader
 from YSimulator.YClient.agent_manager import add_agent_to_population_file
 from YSimulator.YClient.classes.ray_models import AgentProfile
-from YSimulator.YServer.classes.models import Base, User_mgmt
-from YSimulator.YServer.repositories.sql_repository import SQLUserRepository
+from YSimulator.YServer.classes.models import Agent_Opinion, Base, Round, User_mgmt
+from YSimulator.YServer.repositories.sql_repository import SQLUserRepository, _latest_opinion
 
 PROFILE = dict(
     age=44,
@@ -107,3 +107,20 @@ def test_an_agent_that_left_is_not_churned_again():
         session.commit()
 
     assert SQLUserRepository(engine).get_inactive_agents(100, 5) == ["stays"]
+
+
+def test_of_two_opinions_of_a_round_the_one_written_last_is_the_latest():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        session.add(Round(id="r", day=1, hour=1))
+        # The ids are random: here the one written last sorts first
+        for row_id, value in (("z", 0.1), ("a", 0.9)):
+            session.add(
+                Agent_Opinion(id=row_id, agent_id="u", tid="r", topic_id="t", opinion=value)
+            )
+            session.flush()
+        session.commit()
+
+    with Session(engine) as session:
+        assert _latest_opinion(session, "u", "t").opinion == 0.9
