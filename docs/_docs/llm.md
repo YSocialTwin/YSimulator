@@ -13,6 +13,17 @@ time: "10 minutes"
 
 With a batch-capable backend the client groups the calls of a slot instead of making them one by one: posts, comments, replies, shares, read reactions, searches, emotion extraction and opinion evaluation. The repository reports speed-ups of one to two orders of magnitude on the vLLM path, depending on the workload; the Ollama path is unchanged.
 
+## Speed settings
+
+All are optional keys of `llm`; with the defaults the requests are the same as without them.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `num_actors` | 1 | LLM actors working at the same time. With Ollama set `OLLAMA_NUM_PARALLEL` accordingly. With local vLLM each actor loads its own model and takes `gpu_per_actor` GPUs: keep 1 on a single GPU. |
+| `batch_chunk_size` | 8 | Requests per batch call. Larger chunks help vLLM; answers may differ slightly, and with a remote OpenAI-compatible server `timeout` applies to the whole chunk, so raise it too. |
+| `enforce_eager` | true | Local vLLM only. `false` compiles CUDA graphs: faster, more VRAM. |
+| `enable_prefix_caching` | unset | Local vLLM only. Unset leaves the default of the installed vLLM. |
+
 ## Annotations
 
 Text can be annotated for hashtags, mentions, sentiment (VADER), toxicity and emotions (`simulation.emotion_annotation`, a model call per text). They fill `post_hashtags`, `mentions`, `post_sentiment`, `post_toxicity`, `emotions` and `post_emotions`.

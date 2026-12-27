@@ -13,6 +13,17 @@ time: "10 minuti"
 
 Con un backend capace di batch il client raggruppa le chiamate di uno slot invece di farle una alla volta: post, commenti, risposte, condivisioni, reazioni di lettura, ricerche, estrazione di emozioni e valutazione di opinioni. Il repository riporta accelerazioni da uno a due ordini di grandezza sul percorso vLLM, a seconda del carico; il percorso Ollama non cambia.
 
+## Impostazioni per la velocità
+
+Sono chiavi facoltative di `llm`; con i valori di default le richieste sono le stesse di prima.
+
+| Chiave | Default | Significato |
+| --- | --- | --- |
+| `num_actors` | 1 | Attori LLM che lavorano insieme. Con Ollama regolare di conseguenza `OLLAMA_NUM_PARALLEL`. Con vLLM locale ogni attore carica il proprio modello e occupa `gpu_per_actor` GPU: con una sola GPU lasciare 1. |
+| `batch_chunk_size` | 8 | Richieste per chiamata batch. Gruppi più grandi aiutano vLLM; le risposte possono cambiare leggermente e, con un server remoto compatibile OpenAI, `timeout` vale per l'intero gruppo, quindi va alzato. |
+| `enforce_eager` | true | Solo vLLM locale. `false` compila i grafi CUDA: più veloce, più VRAM. |
+| `enable_prefix_caching` | non impostata | Solo vLLM locale. Se assente vale il default della versione di vLLM installata. |
+
 ## Annotazioni
 
 Il testo può essere annotato per hashtag, menzioni, sentiment (VADER), tossicità ed emozioni (`simulation.emotion_annotation`, una chiamata al modello per testo). Riempiono `post_hashtags`, `mentions`, `post_sentiment`, `post_toxicity`, `emotions` e `post_emotions`.
